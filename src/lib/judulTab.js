@@ -10,6 +10,15 @@ export function aturJudulTab(session, akhiran = "SELMA") {
   document.title = nama ? `${nama} · ${akhiran}` : JUDUL_BAWAAN;
 }
 
+// Nama entitas (bukan kodenya) dari master_data tipe "entitas" (kolom label), mis. kode "OPS" -> "PT Selma".
+// Master belum termuat / entitas tidak ketemu -> string kosong, supaya kode mentah tidak pernah tampil di judul tab.
+export function namaEntitasJudul(master, kode) {
+  if (!kode) return "";
+  const e = (master?.entitas || []).find((x) => x.kode === kode);
+  const label = String(e?.label || "").trim();
+  return label && label !== kode ? label : "";
+}
+
 export function useJudulTab(session, akhiran = "SELMA") {
   const nama = session?.nama;
   const user = session?.username;

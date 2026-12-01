@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense, startTransition } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
-import { useJudulTab } from "./lib/judulTab";
+import { useJudulTab, namaEntitasJudul } from "./lib/judulTab";
 import { RefreshCw, AlertCircle, Loader2, Bell, MapPin, Wrench } from "lucide-react";
 import { sb, sbAll, setSaldoDasarRekening, awalRentangKeuanganDefault, resetKeuanganLama, aturEntitasBaca, entitasBacaSaatIni, masterDataUntukPT, namaStoreEntitas, kodeHoldingPasti, daftarkanProfilEntitas, lingkupTokoMarketplace, ENTITAS_DEFAULT, ENTITAS_HOLDING } from "./lib/api";
 import { STAGE_ORDER, STAGE_META, findNavLabel, bisa, bolehTransferAntarEntitas, allowedMenus, allowedSubMenus, fiturMatiEntitas, setAksesRole, SUB_KEUANGAN_LAMA, NAV, withParentBadges, AMBANG_MENIPIS_RESTOCK } from "./lib/constants";
@@ -401,7 +401,6 @@ function AppShell({
 }
 
 function MainApp({ session, onLogout }) {
-  useJudulTab(session); // judul tab = nama akun yang login
   // Menu awal (sebelum master dimuat); daftar final `allowed` (sudah dipotong fitur yang
   // dimatikan untuk perusahaan ini) dihitung setelah state master di bawah.
   const allowedAwal = allowedMenus(session.role, session.entitas);
@@ -463,6 +462,8 @@ function MainApp({ session, onLogout }) {
   const [skuMaster, setSkuMaster] = useState([]);
   const [rak, setRak] = useState([]);
   const [master, setMaster] = useState({});
+  // Judul tab = "<nama akun> · <nama entitas>" (nama, bukan kode); sebelum master termuat memakai "SELMA".
+  useJudulTab(session, namaEntitasJudul(master, session?.entitas) || "SELMA");
   // Fitur yang dimatikan Super Appa untuk perusahaan akun ini (master_data tipe "entitas_fitur").
   const fiturMati = useMemo(() => fiturMatiEntitas(master, session.entitas), [master, session.entitas]);
   // Hak akses yang diatur Super Appa (master_data tipe "role_akses") dipasang SEBELUM menu dihitung,
