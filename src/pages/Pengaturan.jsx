@@ -426,7 +426,9 @@ function EditorAksesRole({ role, rows, onSimpan, onReset, menyimpan }) {
       if (!m.subs.length || !d.menus.has(m.key)) return;
       const semua = m.subs.map((s) => s.key);
       const pilih = semua.filter((k) => d.subs[m.key]?.has(k));
-      const sama = subBawaanEditor(role, m).slice().sort().join("|") === pilih.slice().sort().join("|");
+      // SDM ("absensi") SELALU disimpan eksplisit: kalau dilewati karena "sama dengan bawaan" (4 sub dicentang),
+      // allowedSubMenus() menganggap Hak Akses lama (tanpa Penggajian) dan menolak klik ke Penggajian.
+      const sama = m.key !== "absensi" && subBawaanEditor(role, m).slice().sort().join("|") === pilih.slice().sort().join("|");
       if (!sama) subs[m.key] = pilih;
     });
     // Aksi: simpan HANYA yang berbeda dari aturan bawaan, supaya perubahan bawaan di kode tetap ikut.
