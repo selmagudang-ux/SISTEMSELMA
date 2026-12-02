@@ -53,6 +53,13 @@ export default class ErrorBoundary extends Component {
   render() {
     if (!this.state.error) return this.props.children;
     const chunk = adalahErrorChunk(this.state.error);
+    // Detail error untuk difoto/disalin kasir lalu dikirim ke admin (tanpa perlu buka F12).
+    const detail = [
+      `Halaman: ${typeof window !== "undefined" ? window.location.pathname : "-"}`,
+      `Waktu: ${new Date().toLocaleString("id-ID")}`,
+      `Error: ${String(this.state.error?.message || this.state.error).slice(0, 300)}`,
+      ...String(this.state.error?.stack || "").split("\n").slice(1, 6).map((x) => x.trim().slice(0, 160)),
+    ].join("\n");
     return (
       <div className="flex flex-col items-center justify-center text-center gap-3 py-24 px-6 text-sm text-slate-300">
         <div className="text-base font-semibold text-slate-100">
@@ -70,6 +77,12 @@ export default class ErrorBoundary extends Component {
           >
             Muat ulang
           </button>
+          <button
+            onClick={() => navigator.clipboard?.writeText(detail).catch(() => {})}
+            className="border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs px-4 py-2 rounded-lg"
+          >
+            Salin detail
+          </button>
           {!chunk && (
             <button
               onClick={() => this.setState({ error: null })}
@@ -79,6 +92,9 @@ export default class ErrorBoundary extends Component {
             </button>
           )}
         </div>
+        <pre className="mt-2 max-w-xl whitespace-pre-wrap break-words rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-left text-[10px] leading-relaxed text-slate-400">
+          {detail}
+        </pre>
       </div>
     );
   }
