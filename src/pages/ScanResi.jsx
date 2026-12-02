@@ -810,6 +810,8 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
       total: batch.length,
       cancel: batch.length - aktif.length,
       aktif: aktif.length,
+      // Seller Centre menghitung PESANAN; resi gabungan = beberapa pesanan dalam 1 resi/paket.
+      aktifPesanan: aktif.reduce((a, o) => a + (jumlahPesanan(o.order_id) || 1), 0),
       sudah: aktif.length - belum.length,
       belum,
       asing: rows.filter((r) => r.asing),
@@ -1790,7 +1792,9 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
               <div className="rounded-lg bg-md-container-high p-3 text-sm text-md-on-surface space-y-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <span>
-                    {draftOrderan.nama}: {draftOrderan.baris.length} resi · {draftOrderan.totalPcs} pcs terbaca
+                    {draftOrderan.nama}: {draftOrderan.baris.length} resi
+                    {draftOrderan.totalPesanan > draftOrderan.baris.length ? ` (${draftOrderan.totalPesanan} pesanan, ada resi gabungan)` : ""}
+                    {` · ${draftOrderan.totalPcs} pcs terbaca`}
                     {draftOrderan.tanpaResi ? ` · ${draftOrderan.tanpaResi} pesanan belum punya resi (dilewati)` : ""}
                     {draftOrderan.diabaikanBatal ? ` · ${draftOrderan.diabaikanBatal} baris batal diabaikan` : ""}
                     {` · akan disimpan untuk ${formatTanggalID(hari)}`}.
@@ -2006,7 +2010,7 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
             {cocok && cocok.total > 0 ? (
               <>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  <StatCard label="Harus dikirim (orderan)" value={cocok.aktif} icon={Package} />
+                  <StatCard label={`Harus dikirim (orderan)${cocok.aktifPesanan > cocok.aktif ? ` · ${cocok.aktifPesanan} pesanan` : ""}`} value={cocok.aktif} icon={Package} />
                   <StatCard label="Sudah di-scan" value={cocok.sudah} accent="text-emerald-300" icon={CheckCircle2} iconColor="text-emerald-300" />
                   <StatCard
                     label="Belum di-scan" value={cocok.belum.length}
