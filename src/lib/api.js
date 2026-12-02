@@ -337,7 +337,9 @@ async function sbDasar(path, opts = {}) {
       Authorization: `Bearer ${method !== "GET" && jwtSesi() ? jwtSesi() : SUPABASE_ANON_KEY}`,
       "Content-Type": "application/json",
       Prefer: opts.prefer || "return=representation",
-      ...(method === "GET" ? {} : headerAktor()),
+      // Tulis selalu membawa identitas aktor. Baca biasanya tidak, KECUALI tabel log import:
+      // policy SELECT-nya memeriksa header x-selma-role = superappa (lihat resi_import_log_select).
+      ...(method === "GET" && !path.startsWith("resi_import_log") ? {} : headerAktor()),
       ...(opts.headers || {}),
     },
   }, opts.timeoutMs || (method === "GET" ? TIMEOUT_BACA_MS : TIMEOUT_TULIS_MS), method);
