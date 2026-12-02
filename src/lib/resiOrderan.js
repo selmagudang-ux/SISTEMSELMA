@@ -37,6 +37,12 @@ function perbaikiRef(XLSX, ws) {
 // Stok Barang TikTok terpotong lewat kode ini saat resi di-scan (lihat supabase/migrations/20261125_*.sql).
 export const kodeLiveBarang = (b) => kodeLiveDariVariasi(b?.variasi);
 
+// Jumlah pesanan (Order ID) dalam satu resi. > 1 berarti RESI GABUNGAN: beberapa pesanan satu pembeli
+// dikirim dalam satu paket dengan satu nomor resi (di export TikTok: Tracking ID yang sama, Order ID berbeda).
+// order_id tersimpan sebagai teks "ID1, ID2" (lihat parseFileOrderan).
+export const jumlahPesanan = (orderId) =>
+  String(orderId ?? "").split(",").map((s) => s.trim()).filter(Boolean).length;
+
 // Ringkas daftar barang jadi satu teks, kode live paling depan, mis. "A-11 · G4B-13/TDGL-GSN-4 ×1, C-170 ×2".
 export function ringkasBarang(barang) {
   return (barang || [])

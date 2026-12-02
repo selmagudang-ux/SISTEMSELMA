@@ -11,7 +11,7 @@ import { TombolScanKamera } from "../components/ScanKamera";
 import { sb, sbAll } from "../lib/api";
 import { allowedSubMenus, adaOverrideSub, bisa } from "../lib/constants";
 import { downloadXlsx } from "../lib/exportData";
-import { parseFileOrderan, ringkasBarang, kodeLiveBarang } from "../lib/resiOrderan";
+import { parseFileOrderan, ringkasBarang, kodeLiveBarang, jumlahPesanan } from "../lib/resiOrderan";
 import { ambilInfoPerangkat } from "../lib/infoPerangkat";
 import RekapBarangScan from "./RekapBarangScan";
 import {
@@ -214,6 +214,11 @@ function KartuHasil({ hasil }) {
         {hasil.orderId && <span className="mr-3 text-xs opacity-80">Pesanan {hasil.orderId}</span>}
         {hasil.info}
       </div>
+      {jumlahPesanan(hasil.orderId) > 1 && (
+        <div className="mt-3 rounded-md bg-fuchsia-500 px-3 py-2 text-sm font-bold text-white">
+          RESI GABUNGAN — {jumlahPesanan(hasil.orderId)} pesanan dalam 1 paket. Pastikan semua barang di bawah ada di dalam paket.
+        </div>
+      )}
       {hasil.barang?.length > 0 && (
         <div className="mt-3 rounded-md bg-black/20 p-3 space-y-2">
           {hasil.barang.map((b, i) => (
@@ -2059,7 +2064,12 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
                       <tbody>
                         {cocok.belum.slice(0, BATAS_BARIS).map((o) => (
                           <tr key={o.resi} className="border-t border-md-outline-variant">
-                            <td className="px-4 py-2 font-mono text-md-on-surface">{o.resi}</td>
+                            <td className="px-4 py-2 font-mono text-md-on-surface">
+                              {o.resi}
+                              {jumlahPesanan(o.order_id) > 1 && (
+                                <span className="ml-2 rounded bg-fuchsia-500 px-1.5 py-0.5 font-sans text-[10px] font-bold text-white">GABUNGAN ×{jumlahPesanan(o.order_id)}</span>
+                              )}
+                            </td>
                             <td className="px-2 py-2 text-xs text-md-on-surface-variant whitespace-nowrap">{labelEkspedisi(o.ekspedisi)}</td>
                             <td className="px-2 py-2 text-xs text-md-on-surface-variant">{ringkasBarang(o.barang)}</td>
                           </tr>
