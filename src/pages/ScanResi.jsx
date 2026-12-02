@@ -813,11 +813,16 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
       // Seller Centre menghitung PESANAN; resi gabungan = beberapa pesanan dalam 1 resi/paket.
       aktifPesanan: aktif.reduce((a, o) => a + (jumlahPesanan(o.order_id) || 1), 0),
       sudah: aktif.length - belum.length,
+      // Versi hitungan per PESANAN (resi gabungan = beberapa pesanan), supaya bisa dicocokkan dengan Seller Centre.
+      sudahPesanan: aktif.filter((o) => sudahSet.has(o.resi)).reduce((a, o) => a + (jumlahPesanan(o.order_id) || 1), 0),
+      belumPesanan: belum.reduce((a, o) => a + (jumlahPesanan(o.order_id) || 1), 0),
       belum,
       asing: rows.filter((r) => r.asing),
     };
   }, [sub, adaOrderan, orderanRows, hari, rows, cancelMap]);
   const [bukaBelum, setBukaBelum] = useState(false);
+  // Cek balance dengan Seller Centre: angka "Untuk dikirim" (jumlah PESANAN) yang diketik manual. Tidak disimpan.
+  const [angkaSC, setAngkaSC] = useState("");
 
   // ---------------- daftar scan: filter & aksi ----------------
   const [filter, setFilter] = useState("semua");
@@ -2011,9 +2016,9 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
               <>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <StatCard label={`Harus dikirim (orderan)${cocok.aktifPesanan > cocok.aktif ? ` · ${cocok.aktifPesanan} pesanan` : ""}`} value={cocok.aktif} icon={Package} />
-                  <StatCard label="Sudah di-scan" value={cocok.sudah} accent="text-emerald-300" icon={CheckCircle2} iconColor="text-emerald-300" />
+                  <StatCard label={`Sudah di-scan${cocok.sudahPesanan > cocok.sudah ? ` · ${cocok.sudahPesanan} pesanan` : ""}`} value={cocok.sudah} accent="text-emerald-300" icon={CheckCircle2} iconColor="text-emerald-300" />
                   <StatCard
-                    label="Belum di-scan" value={cocok.belum.length}
+                    label={`Belum di-scan${cocok.belumPesanan > cocok.belum.length ? ` · ${cocok.belumPesanan} pesanan` : ""}`} value={cocok.belum.length}
                     accent={cocok.belum.length ? "text-amber-300" : undefined} icon={ScanLine}
                     iconColor={cocok.belum.length ? "text-amber-300" : undefined}
                     onClick={() => setBukaBelum((v) => !v)}
@@ -2023,6 +2028,43 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
                     accent={cocok.asing.length ? "text-amber-300" : undefined} icon={AlertTriangle}
                     iconColor={cocok.asing.length ? "text-amber-300" : undefined}
                   />
+                </div>
+                <div className="rounded-lg bg-md-container-high p-3 text-sm text-md-on-surface space-y-2">
+                  <label className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">Cek balance dengan Seller Centre — jumlah pesanan "Untuk dikirim":</span>
+                    <input
+                      type="number" min="0" inputMode="numeric" value={angkaSC}
+                      onChange={(e) => setAngkaSC(e.target.value)}
+                      className="w-24 rounded-md border border-md-outline-variant bg-transparent px-2 py-1 text-right"
+                      placeholder="mis. 96"
+                    />
+                  </label>
+                  {angkaSC !== "" && (() => {
+                    const sc = parseInt(angkaSC, 10) || 0;
+                    const selisih = sc - cocok.aktifPesanan;
+                    const gab = cocok.aktifPesanan - cocok.aktif;
+                    if (selisih === 0) {
+                      return (
+                        <div className="rounded-md border border-emerald-400/40 bg-emerald-500/10 p-2 font-medium text-emerald-200">
+                          BALANCE — SELMA {cocok.aktifPesanan} pesanan = Seller Centre {sc} pesanan
+                          {gab > 0 ? ` (${cocok.aktif} paket/resi, ${gab} resi gabungan)` : ""}.
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="rounded-md border border-amber-400/50 bg-amber-500/10 p-2 text-amber-100">
+                        <div className="font-medium">
+                          TIDAK BALANCE — selisih {Math.abs(selisih)} pesanan (Seller Centre {sc}, SELMA {cocok.aktifPesanan}).
+                        </div>
+                        <div className="mt-1 text-xs opacity-90">
+                          {selisih > 0
+                            ? "Seller Centre lebih banyak. Kemungkinan: orderan terbaru belum diimpor, pesanan belum punya resi (dilewati saat import), atau tanggal batch yang dibuka berbeda."
+                            : "SELMA lebih banyak. Kemungkinan: pesanan sudah dikirim/dibatalkan di Seller Centre tapi masih ada di orderan SELMA (belum masuk daftar cancel)."}
+                          {gab > 0 ? ` Resi gabungan sudah dihitung sebagai pesanan (${gab}).` : ""}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
                 {cocok.cancel > 0 && (
                   <div className="text-xs text-md-on-surface-variant">
