@@ -103,7 +103,11 @@ export async function loginKaryawan(idKaryawan, password) {
     body: JSON.stringify({ id_karyawan: id, password }),
   });
   const user = await res.json().catch(() => null);
-  if (!res.ok || !user) throw new Error(user?.error || "Gagal login");
+  if (!res.ok || !user) {
+    const e = new Error(user?.error || "Gagal login");
+    if (res.status === 429 && user?.retry_detik) e.retryDetik = Number(user.retry_detik);
+    throw e;
+  }
 
   const session = { id: user.id, id_karyawan: user.id_karyawan, nama: user.nama, entitas: user.entitas || ENTITAS_BAWAAN };
   setAbsenSession(session);

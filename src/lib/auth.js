@@ -77,7 +77,12 @@ export async function login(username, password, { ingat = false, ingatMs = INGAT
     body: JSON.stringify({ username: uname, password, ingat: !!ingat }), // ingat = minta token sesi 7 hari
   });
   const user = await res.json().catch(() => null);
-  if (!res.ok || !user) throw new Error(user?.error || "Gagal login");
+  if (!res.ok || !user) {
+    const e = new Error(user?.error || "Gagal login");
+    // 429 dari server = akun dikunci sementara; bawa sisa detiknya supaya halaman login bisa menampilkan timer.
+    if (res.status === 429 && user?.retry_detik) e.retryDetik = Number(user.retry_detik);
+    throw e;
+  }
 
   const session = {
     id: user.id,

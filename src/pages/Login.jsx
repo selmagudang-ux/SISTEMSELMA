@@ -35,9 +35,31 @@ export default function Login({ onLogin, tampilIngat = false, ingatJam = 0, inga
   const [error, setError] = useState("");
   const [ingat, setIngat] = useState(!!ingatAwal); // "Ingat saya / tetap masuk" — hanya tampil di versi HP (/m) dan aplikasi kasir (/kasir)
 
+  // Timer kunci login: server membalas 429 + sisa detik bila akun dikunci karena terlalu banyak password salah.
+  // Timer ini hanya tampilan; yang menegakkan kunci tetap server.
+  const [kunciSampai, setKunciSampai] = useState(0);
+  const [sisa, setSisa] = useState(0);
+  useEffect(() => {
+    if (!kunciSampai) return;
+    const hitung = () => {
+      const d = Math.ceil((kunciSampai - Date.now()) / 1000);
+      if (d <= 0) {
+        setKunciSampai(0);
+        setSisa(0);
+        setError("");
+      } else {
+        setSisa(d);
+      }
+    };
+    hitung();
+    const t = setInterval(hitung, 1000);
+    return () => clearInterval(t);
+  }, [kunciSampai]);
+  const mmss = (d) => `${String(Math.floor(d / 60)).padStart(2, "0")}:${String(d % 60).padStart(2, "0")}`;
+
   const submit = async (e) => {
     e.preventDefault();
-    if (!username.trim() || !password || loading) return;
+    if (!username.trim() || !password || loading || sisa > 0) return;
     setLoading(true);
     setError("");
     try {
@@ -45,6 +67,7 @@ export default function Login({ onLogin, tampilIngat = false, ingatJam = 0, inga
       onLogin(result);
     } catch (err) {
       setError(err.message || "Gagal login");
+      if (err.retryDetik) setKunciSampai(Date.now() + err.retryDetik * 1000);
     } finally {
       setLoading(false);
     }
@@ -66,9 +89,10 @@ export default function Login({ onLogin, tampilIngat = false, ingatJam = 0, inga
           onSubmit={submit}
           className="bg-slate-900/50 border border-slate-800 rounded-xl p-5 space-y-3.5"
         >
-          {error && (
+          {(error || sisa > 0) && (
             <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/30 text-red-300 text-xs px-3 py-2 rounded-lg">
-              <AlertCircle size={14} className="flex-shrink-0" /> {error}
+              <AlertCircle size={14} className="flex-shrink-0" />{" "}
+              {sisa > 0 ? `Terlalu banyak percobaan login yang salah. Coba lagi dalam ${mmss(sisa)}` : error}
             </div>
           )}
 
@@ -115,11 +139,11 @@ export default function Login({ onLogin, tampilIngat = false, ingatJam = 0, inga
           )}
 
           <button
-            disabled={loading}
+            disabled={loading || sisa > 0}
             className="w-full flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm py-2.5 rounded-lg mt-1"
           >
             {loading && <Loader2 size={14} className="animate-spin" />}
-            {loading ? "Memproses…" : "Masuk"}
+            {loading ? "Memproses…" : sisa > 0 ? `Tunggu ${mmss(sisa)}` : "Masuk"}
           </button>
         </form>
 
