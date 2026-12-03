@@ -180,7 +180,16 @@ export default function LaporanKasir({ master = {}, keuanganTransaksi = [] }) {
     }
     const bulatkan = (rows) => rows.map((x) => ({ ...x, margin: typeof x.margin === "number" ? Math.round(x.margin * 10) / 10 : "" }));
     const sheets = [
-      { name: "Harian", columns: [{ key: "tanggal", label: "Tanggal" }, ...kolomUmum], rows: bulatkan(data.harian) },
+      {
+        name: "Harian",
+        columns: [
+          { key: "tanggal", label: "Tanggal" },
+          ...kolomUmum,
+          { key: "bersihEceran", label: "Omzet Bersih Eceran" },
+          { key: "bersihGrosir", label: "Omzet Bersih Grosir" },
+        ],
+        rows: bulatkan(data.harian),
+      },
       { name: "Per Kasir", columns: [{ key: "nama", label: "Kasir" }, ...kolomUmum, { key: "jumlahShift", label: "Shift" }, { key: "selisihKas", label: "Selisih Kas" }], rows: bulatkan(data.perKasir) },
       { name: "Per Kasir Harian", columns: [{ key: "tanggal", label: "Tanggal" }, { key: "nama", label: "Kasir" }, ...kolomUmum], rows: bulatkan(data.perKasirHarian) },
     ];
@@ -270,6 +279,23 @@ export default function LaporanKasir({ master = {}, keuanganTransaksi = [] }) {
             <StatCard label={`Retur (${r.returCount} transaksi)`} value={fmtRp(r.retur)} icon={Undo2} iconColor="text-amber-400" />
             <StatCard label="Void" value={r.voidCount} icon={Ban} iconColor="text-red-400" />
           </div>
+          {data.ringkasEceran && data.ringkasGrosir && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+              <StatCard label={`Omzet Eceran · ${data.ringkasEceran.jumlah} transaksi`} value={fmtRp(data.ringkasEceran.bersih)} icon={Receipt} iconColor="text-sky-400" />
+              <StatCard label={`Omzet Grosir · ${data.ringkasGrosir.jumlah} transaksi`} value={fmtRp(data.ringkasGrosir.bersih)} icon={Boxes} iconColor="text-violet-400" />
+              {bolehLaba && data.ringkasEceran.laba !== null ? (
+                <>
+                  <StatCard label="Profit Eceran" value={fmtRp(data.ringkasEceran.laba)} icon={PiggyBank} accent={warnaLaba(data.ringkasEceran.laba)} />
+                  <StatCard label="Profit Grosir" value={fmtRp(data.ringkasGrosir.laba)} icon={PiggyBank} accent={warnaLaba(data.ringkasGrosir.laba)} />
+                </>
+              ) : (
+                <>
+                  <StatCard label="Barang Eceran" value={data.ringkasEceran.qty} icon={Package} />
+                  <StatCard label="Barang Grosir" value={data.ringkasGrosir.qty} icon={Package} />
+                </>
+              )}
+            </div>
+          )}
           {bolehModal && persediaan.data && (
             <>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
@@ -345,6 +371,8 @@ export default function LaporanKasir({ master = {}, keuanganTransaksi = [] }) {
               baris={data.harian.map((h) => ({ ...h, _kunci: h.tanggal }))}
               kolom={[
                 ...kolomUmum("Tanggal", (x) => formatTanggalID(x.tanggal)),
+                { label: "Eceran", sel: (x) => fmtRp(x.bersihEceran), kanan: true, redup: true },
+                { label: "Grosir", sel: (x) => (x.bersihGrosir ? fmtRp(x.bersihGrosir) : "—"), kanan: true, redup: true },
                 { label: "Void", sel: (x) => (x.voidCount ? <Badge color="red">{x.voidCount}</Badge> : "—"), kanan: true },
               ]}
             />

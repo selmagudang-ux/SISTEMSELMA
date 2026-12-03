@@ -227,6 +227,7 @@ export function olahRekap({ transaksi = [], items = [], pembayaran = [], shift =
   }
 
   const ringkas = barisKosong();
+  const ringkasGrosir = barisKosong(); // bagian grosir (kasir mode Master Barang) dari total; eceran = total - grosir
   const harian = new Map();
   const perKasir = new Map();
   const perKasirHarian = new Map();
@@ -243,9 +244,13 @@ export function olahRekap({ transaksi = [], items = [], pembayaran = [], shift =
 
   for (const d of peta.values()) {
     tambahTrx(ringkas, d);
+    if (d.grosir) tambahTrx(ringkasGrosir, d);
     const hr = ambil(harian, d.tanggal, { tanggal: d.tanggal });
     tambahTrx(hr, d);
-    if (d.grosir && d.status !== "void") hr.bersihGrosir = (hr.bersihGrosir || 0) + d.total - d.retur;
+    if (d.grosir && d.status !== "void") {
+      hr.bersihGrosir = (hr.bersihGrosir || 0) + d.total - d.retur;
+      hr.jumlahGrosir = (hr.jumlahGrosir || 0) + 1;
+    }
     tambahTrx(ambil(perKasir, d.kasirId, { kasirId: d.kasirId, nama: d.kasirNama, jumlahShift: 0, selisihKas: 0 }), d);
     tambahTrx(ambil(perKasirHarian, `${d.tanggal}|${d.kasirId}`, { tanggal: d.tanggal, kasirId: d.kasirId, nama: d.kasirNama }), d);
   }
@@ -256,6 +261,7 @@ export function olahRekap({ transaksi = [], items = [], pembayaran = [], shift =
     const jumlah = num(p[B.jumlah]);
     const j = jenisMetode(p[B.metode]);
     ringkas[j] += jumlah;
+    if (d.grosir) ringkasGrosir[j] += jumlah;
     ambil(harian, d.tanggal, { tanggal: d.tanggal })[j] += jumlah;
     ambil(perKasir, d.kasirId, { kasirId: d.kasirId, nama: d.kasirNama, jumlahShift: 0, selisihKas: 0 })[j] += jumlah;
     ambil(perKasirHarian, `${d.tanggal}|${d.kasirId}`, { tanggal: d.tanggal, kasirId: d.kasirId, nama: d.kasirNama })[j] += jumlah;
@@ -296,6 +302,10 @@ export function olahRekap({ transaksi = [], items = [], pembayaran = [], shift =
     tambahProduk(produkHarian, `${d.tanggal}|${kunci}`, { ...awal, tanggal: d.tanggal }, qty, nilai, diskon, it[I.trxId], hppNilai, tanpaHpp);
     ringkas.qty += qty;
     ringkas.hpp += hppNilai;
+    if (d.grosir) {
+      ringkasGrosir.qty += qty;
+      ringkasGrosir.hpp += hppNilai;
+    }
     const hr = ambil(harian, d.tanggal, { tanggal: d.tanggal });
     hr.qty += qty;
     hr.hpp += hppNilai;
@@ -329,11 +339,19 @@ export function olahRekap({ transaksi = [], items = [], pembayaran = [], shift =
   const withLabaProduk = (r) => ({ ...r, laba: r.nilai - r.hpp, margin: r.nilai > 0 ? ((r.nilai - r.hpp) / r.nilai) * 100 : null });
   const daftarProduk = [...produk.values()].map(withLabaProduk);
   const ringkasan = withRata(ringkas);
+  const kurang = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] - b[k]]));
+  const ringkasanGrosir = withRata(ringkasGrosir);
+  const ringkasanEceran = withRata(kurang(ringkas, ringkasGrosir));
   ringkasan.tanpaHpp = daftarProduk.filter((p) => p.tanpaHpp).length; // jumlah SKU terjual yang HPP-nya kosong
   return {
     ringkas: ringkasan,
+    ringkasGrosir: ringkasanGrosir,
+    ringkasEceran: ringkasanEceran,
     perMetode,
-    harian: [...harian.values()].map(withRata).sort(urutTanggalTurun),
+    harian: [...harian.values()]
+      .map(withRata)
+      .map((h) => ({ ...h, jumlahGrosir: h.jumlahGrosir || 0, bersihGrosir: h.bersihGrosir || 0, bersihEceran: h.bersih - (h.bersihGrosir || 0) }))
+      .sort(urutTanggalTurun),
     perKasir: [...perKasir.values()].map(withRata).sort((a, b) => b.bersih - a.bersih),
     perKasirHarian: [...perKasirHarian.values()].map(withRata).sort((a, b) => urutTanggalTurun(a, b) || b.bersih - a.bersih),
     perProduk: daftarProduk.sort((a, b) => b.nilai - a.nilai),
