@@ -189,7 +189,7 @@ export default function Penggajian({ session, master, showToast }) {
   const [sibuk, setSibuk] = useState(null); // id gaji / "simpan" yang sedang diproses
 
   const [tipePeriode, setTipePeriodeState] = useState(bacaTipePeriode); // bulan | tanggal | rentang | siklus | mingguan
-  const [hitungUntuk, setHitungUntuk] = useState(() => bawaanHitungUntuk(bacaTipePeriode())); // semua | bulanan | harian
+  const [hitungUntuk, setHitungUntuk] = useState(() => bawaanHitungUntuk(bacaTipePeriode())); // semua | bulanan | harian | per_jam (host live)
   const setTipePeriode = (t) => {
     setTipePeriodeState(t);
     setHitungUntuk(bawaanHitungUntuk(t));
@@ -261,11 +261,15 @@ export default function Penggajian({ session, master, showToast }) {
   const karyawanAktif = useMemo(() => karyawan.filter((k) => k.aktif), [karyawan]);
   // Gajian mingguan hanya untuk karyawan harian (yang belum diatur tetap tampil supaya bisa diisi manual);
   // gajian bulanan menampilkan semua karyawan (harian ikut untuk premi).
+  // Pilihan "Jenis karyawan" (hitungUntuk) ikut menyaring daftar: Semua / Bulanan / Harian / Host live.
   const daftarTampil = useMemo(
-    () => (tipePeriode === "mingguan"
-      ? karyawanAktif.filter((k) => { const t = tipeKaryawan.get(k.id); return !t || t === "harian"; })
-      : karyawanAktif),
-    [karyawanAktif, tipeKaryawan, tipePeriode]
+    () => karyawanAktif.filter((k) => {
+      const t = tipeKaryawan.get(k.id);
+      if (hitungUntuk === "semua") return tipePeriode === "mingguan" ? !t || t === "harian" : true;
+      if (hitungUntuk === "harian") return tipePeriode === "mingguan" ? !t || t === "harian" : t === "harian";
+      return t === hitungUntuk;
+    }),
+    [karyawanAktif, tipeKaryawan, tipePeriode, hitungUntuk]
   );
   // Premi dibayar bulanan, jadi kolomnya tidak perlu di gajian mingguan.
   const komponenTampil = tipePeriode === "mingguan" ? KOMPONEN.filter((c) => c.k === "gaji_pokok" || c.k === "bonus") : KOMPONEN;
@@ -611,7 +615,7 @@ export default function Penggajian({ session, master, showToast }) {
       const pesan = [`${terisi} karyawan terisi otomatis dari absensi. Periksa lalu klik Simpan draft.`];
       if (terisi < bisa.length) pesan.push(`${bisa.length - terisi} tanpa nominal di periode ini (tidak masuk, atau karyawan harian tanpa premi di gajian bulanan).`);
       if (terkunci > 0) pesan.push(`${terkunci} dilewati karena gajinya sudah diserahkan/diterima.`);
-      if (lainTipe > 0) pesan.push(`${lainTipe} karyawan ${hitungUntuk === "bulanan" ? "harian" : "bulanan"} tidak ikut dihitung.`);
+      if (lainTipe > 0) pesan.push(`${lainTipe} karyawan dengan jenis lain tidak ikut dihitung.`);
       if (dilewati.length > 0) {
         const nama = dilewati.slice(0, 3).map((d) => peta.get(d.karyawan_id)?.nama || "—").join(", ");
         pesan.push(`${dilewati.length} belum punya tarif (${nama}${dilewati.length > 3 ? ", ..." : ""}) — atur di tab Pengaturan Gaji.`);
@@ -906,6 +910,16 @@ export default function Penggajian({ session, master, showToast }) {
               <p className="text-xs text-red-400">Isi bulan dan tanggal mulai siklus (2 sampai 28) dengan benar.</p>
             )}
             {periode && <p className="text-xs text-md-on-surface-variant">Periode terpilih: {labelPeriode(periode)}</p>}
+            <div className="mt-3 max-w-xs">
+              <Field label="Jenis karyawan yang ditampilkan & dihitung">
+                <select value={hitungUntuk} onChange={(e) => setHitungUntuk(e.target.value)} className={inputClass}>
+                  <option value="semua">Semua</option>
+                  <option value="bulanan">Bulanan</option>
+                  <option value="harian">Harian</option>
+                  <option value="per_jam">Host live</option>
+                </select>
+              </Field>
+            </div>
           </div>
 
           {gajiCabang ? (
@@ -935,7 +949,9 @@ export default function Penggajian({ session, master, showToast }) {
               <p className="text-xs text-md-on-surface-variant">
                 {tipePeriode === "mingguan"
                   ? "Isi gaji pokok karyawan harian dari absensi. Premi dibayar bulanan; lembur dibayar langsung."
-                  : "Isi gaji dan premi dari absensi. Karyawan harian hanya dapat premi (gaji pokok sudah dibayar mingguan)."}
+                  : hitungUntuk === "per_jam"
+                    ? "Gaji host live dihitung dari tab Sesi Live (shift, jam, dan GMV)."
+                    : "Isi gaji dan premi dari absensi. Karyawan harian hanya dapat premi (gaji pokok sudah dibayar mingguan)."}
               </p>
               <div className="flex items-center gap-2">
                 <button className={btnTonal} onClick={hitungOtomatis} disabled={sibuk === "hitung"}>
@@ -949,7 +965,7 @@ export default function Penggajian({ session, master, showToast }) {
           {karyawanAktif.length === 0 ? (
             <EmptyState label="Belum ada karyawan aktif." />
           ) : daftarTampil.length === 0 ? (
-            <EmptyState label="Belum ada karyawan harian. Atur jenis karyawan di tab Pengaturan Gaji." />
+            <EmptyState label="Belum ada karyawan dengan jenis ini. Atur jenis karyawan di tab Pengaturan Gaji." />
           ) : !periode ? (
             <EmptyState label="Isi periode dengan benar untuk menyiapkan gaji." />
           ) : (
