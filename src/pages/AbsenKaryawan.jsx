@@ -3,6 +3,7 @@ import { Clock, Loader2, AlertCircle, MapPin, LogOut, KeyRound, CheckCircle2, Qr
 import { gantiPasswordKaryawan, getAbsensiSettings, hitungJarakMeter, submitAbsen, daftarShift } from "../lib/absensi";
 import { fmtRp, lihatGajiDariQr, konfirmasiGajiDiterima, riwayatGajiKaryawan, labelPeriodeGaji } from "../lib/api";
 import { ScanKameraModal } from "../components/ScanKamera";
+import { sb } from "../lib/api";
 import { daftarSesiLiveSaya, kirimSesiLive, hapusSesiLiveSaya, unggahBuktiLive } from "../lib/sesiLiveHost";
 import { BUKTI_ACCEPT } from "../lib/bukti";
 
@@ -22,6 +23,16 @@ export function FormAbsen({ session, onLogout }) {
   const [hasil, setHasil] = useState(null);
   const [error, setError] = useState("");
   const [showGanti, setShowGanti] = useState(false);
+  // Host live tidak absen: penandanya ditulis server (gaji-admin) ke master_data tipe "host_live" saat jenis
+  // gaji karyawan disimpan sebagai "Host live". null = belum diketahui (tampilan absen biasa).
+  const [hostLive, setHostLive] = useState(null);
+  useEffect(() => {
+    let batal = false;
+    sb(`master_data?select=kode&tipe=eq.host_live&kode=eq.${encodeURIComponent(session.id_karyawan)}&limit=1`)
+      .then((r) => { if (!batal) setHostLive(Array.isArray(r) && r.length > 0); })
+      .catch(() => {});
+    return () => { batal = true; };
+  }, [session.id_karyawan]);
 
   // Daftar shift yang bisa dipilih karyawan (mis. Pagi 08:00, Siang 10:00,
   // Malam 13:00 — jam pulangnya ikut mengikuti shift yang sama). Begitu
@@ -50,7 +61,7 @@ export function FormAbsen({ session, onLogout }) {
   }, []);
 
   useEffect(() => {
-    if (!settings) return;
+    if (!settings || hostLive) return;
     if (!navigator.geolocation) {
       setLocState({ status: "err", text: "Perangkat tidak mendukung GPS." });
       return;
@@ -70,7 +81,7 @@ export function FormAbsen({ session, onLogout }) {
       (err) => setLocState({ status: "err", text: "Gagal mengambil lokasi: " + err.message + " (izinkan akses lokasi lalu refresh)" }),
       { enableHighAccuracy: true, timeout: 15000 }
     );
-  }, [settings]);
+  }, [settings, hostLive]);
 
   const kirim = async () => {
     if (!coords || !settings) return;
@@ -94,7 +105,7 @@ export function FormAbsen({ session, onLogout }) {
           <div className="w-12 h-12 rounded-xl bg-amber-500 flex items-center justify-center mb-3">
             <Clock size={24} className="text-slate-950" />
           </div>
-          <div className="font-bold text-lg">Absensi Online</div>
+          <div className="font-bold text-lg">{hostLive ? "Portal Host Live" : "Absensi Online"}</div>
           <div className="text-xs text-slate-500 mt-0.5 text-center">{clock}</div>
         </div>
 
@@ -113,6 +124,8 @@ export function FormAbsen({ session, onLogout }) {
 
           {showGanti && <GantiPasswordBox karyawanId={session.id} onDone={() => setShowGanti(false)} />}
 
+          {!hostLive && (
+            <>
           <div>
             <div className="text-xs text-slate-400 mb-1.5 font-medium">Jenis Absen</div>
             <div className="flex gap-2">
@@ -190,6 +203,8 @@ export function FormAbsen({ session, onLogout }) {
             {submitting && <Loader2 size={14} className="animate-spin" />}
             {submitting ? "Mengirim…" : "Kirim Absen"}
           </button>
+            </>
+          )}
         </div>
 
         <KartuGaji session={session} />
