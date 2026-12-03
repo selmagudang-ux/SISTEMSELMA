@@ -12,10 +12,13 @@ import { daftarPengaturanGaji, simpanPengaturanGaji } from "../lib/gajiOtomatis"
 //   Bulanan -> gajian BULANAN (tanggal 23).
 //   Premi jabatan & premi kehadiran dibayar sebulan sekali (tanggal 23) untuk kedua jenis karyawan.
 //   Premi jabatan hanya untuk karyawan tertentu: biarkan 0 untuk yang tidak mendapatkannya.
+//   Per jam (host live) -> gaji pokok = tarif per jam x total jam sesi live di periode (jam diinput manual di
+//   tab Sesi Live). Tanpa premi dan pembagi hari.
 
 const KOSONG = { tipe_gaji: "bulanan", tarif: "", pembagi_hari: 30, premi_jabatan: "", premi_kehadiran: "", tarif_lembur: "" };
-const LABEL_TIPE = { bulanan: "Bulanan (gajian tgl 23)", harian: "Harian (gajian mingguan)" };
-const SATUAN_TARIF = { bulanan: "per bulan", harian: "per hari masuk" };
+const LABEL_TIPE = { bulanan: "Bulanan (gajian tgl 23)", harian: "Harian (gajian mingguan)", per_jam: "Per jam (host live)" };
+const SATUAN_TARIF = { bulanan: "per bulan", harian: "per hari masuk", per_jam: "per jam live" };
+const TIPE_VALID = ["bulanan", "harian", "per_jam"];
 const angka = (v) => Number(v) || 0;
 const rp = (n) => `Rp ${angka(n).toLocaleString("id-ID")}`;
 const rpAtauStrip = (n) => (angka(n) > 0 ? rp(n) : "—");
@@ -23,7 +26,7 @@ const rpAtauStrip = (n) => (angka(n) > 0 ? rp(n) : "—");
 const dariServer = (p) =>
   p
     ? {
-        tipe_gaji: p.tipe_gaji === "harian" ? "harian" : "bulanan",
+        tipe_gaji: TIPE_VALID.includes(p.tipe_gaji) ? p.tipe_gaji : "bulanan",
         tarif: angka(p.tarif),
         pembagi_hari: angka(p.pembagi_hari) || 30,
         premi_jabatan: angka(p.premi_jabatan),
@@ -122,6 +125,7 @@ export default function PengaturanGaji({ pw, ent, karyawan, readOnly, showToast,
         <p>• <b>Harian</b>: dibayar mingguan, tiap Sabtu atau Minggu (gaji pokok per hari masuk).</p>
         <p>• <b>Lembur</b> dibayar langsung di hari itu, tidak lewat penggajian.</p>
         <p>• <b>Bulanan</b>: dibayar tiap tanggal 23 (periode 24 bulan lalu s/d 23 bulan ini).</p>
+        <p>• <b>Per jam (host live)</b>: dibayar sesuai total jam sesi live di periode yang dipilih. Jam live diisi manual di tab Sesi Live. Tanpa premi.</p>
         <p>• <b>Premi kehadiran</b> dan <b>premi jabatan</b> dibayar sebulan sekali, ikut gajian tanggal 23, untuk karyawan harian maupun bulanan. Premi kehadiran hanya untuk yang masuk penuh sebulan.</p>
         <p>• Premi jabatan hanya untuk karyawan tertentu: biarkan kosong/0 untuk yang tidak mendapatkannya.</p>
       </div>
@@ -154,16 +158,21 @@ export default function PengaturanGaji({ pw, ent, karyawan, readOnly, showToast,
                     <>
                       <td className="px-2 py-2">{LABEL_TIPE[v.tipe_gaji]}</td>
                       <td className="px-2 py-2">{rp(v.tarif)} {SATUAN_TARIF[v.tipe_gaji]}</td>
-                      <td className="px-2 py-2">{rpAtauStrip(v.premi_jabatan)}</td>
-                      <td className="px-2 py-2">{rpAtauStrip(v.premi_kehadiran)}</td>
+                      <td className="px-2 py-2">{v.tipe_gaji === "per_jam" ? "—" : rpAtauStrip(v.premi_jabatan)}</td>
+                      <td className="px-2 py-2">{v.tipe_gaji === "per_jam" ? "—" : rpAtauStrip(v.premi_kehadiran)}</td>
                       <td className="px-2 py-2">{v.tipe_gaji === "bulanan" ? v.pembagi_hari : "—"}</td>
                     </>
                   ) : (
                     <>
                       <td className="px-2 py-2">
-                        <select value={v.tipe_gaji} onChange={(e) => ubah(k.id, { tipe_gaji: e.target.value })} className={inputClass}>
+                        <select
+                          value={v.tipe_gaji}
+                          onChange={(e) => ubah(k.id, { tipe_gaji: e.target.value, ...(e.target.value === "per_jam" ? { premi_jabatan: 0, premi_kehadiran: 0 } : {}) })}
+                          className={inputClass}
+                        >
                           <option value="bulanan">{LABEL_TIPE.bulanan}</option>
                           <option value="harian">{LABEL_TIPE.harian}</option>
+                          <option value="per_jam">{LABEL_TIPE.per_jam}</option>
                         </select>
                       </td>
                       <td className="px-2 py-2">
@@ -171,10 +180,10 @@ export default function PengaturanGaji({ pw, ent, karyawan, readOnly, showToast,
                         <div className="text-[11px] text-md-on-surface-variant mt-0.5">{SATUAN_TARIF[v.tipe_gaji]}</div>
                       </td>
                       <td className="px-2 py-2">
-                        <InputRupiah value={v.premi_jabatan} onChange={(n) => ubah(k.id, { premi_jabatan: n })} placeholder="0" />
+                        {v.tipe_gaji === "per_jam" ? <span className="text-md-on-surface-variant">—</span> : <InputRupiah value={v.premi_jabatan} onChange={(n) => ubah(k.id, { premi_jabatan: n })} placeholder="0" />}
                       </td>
                       <td className="px-2 py-2">
-                        <InputRupiah value={v.premi_kehadiran} onChange={(n) => ubah(k.id, { premi_kehadiran: n })} placeholder="0" />
+                        {v.tipe_gaji === "per_jam" ? <span className="text-md-on-surface-variant">—</span> : <InputRupiah value={v.premi_kehadiran} onChange={(n) => ubah(k.id, { premi_kehadiran: n })} placeholder="0" />}
                       </td>
                       <td className="px-2 py-2">
                         <input
@@ -183,9 +192,9 @@ export default function PengaturanGaji({ pw, ent, karyawan, readOnly, showToast,
                           max={31}
                           value={v.pembagi_hari}
                           onChange={(e) => ubah(k.id, { pembagi_hari: e.target.value })}
-                          disabled={v.tipe_gaji === "harian"}
-                          title={v.tipe_gaji === "harian" ? "Hanya dipakai karyawan bulanan" : undefined}
-                          className={inputClass + (v.tipe_gaji === "harian" ? " opacity-40" : "")}
+                          disabled={v.tipe_gaji !== "bulanan"}
+                          title={v.tipe_gaji !== "bulanan" ? "Hanya dipakai karyawan bulanan" : undefined}
+                          className={inputClass + (v.tipe_gaji !== "bulanan" ? " opacity-40" : "")}
                         />
                       </td>
                     </>
@@ -213,6 +222,7 @@ export default function PengaturanGaji({ pw, ent, karyawan, readOnly, showToast,
         <p>• Bulanan: gaji pokok = tarif − (tarif ÷ pembagi hari × jumlah hari Tanpa Keterangan). Sakit dan izin tidak dipotong.</p>
         <p>• Premi kehadiran hanya dibayar jika masuk penuh setiap hari selama periode 24 s/d 23 (sebulan), tidak pernah telat, dan tanpa Sakit, Izin, atau Tanpa Keterangan. Berlaku juga untuk karyawan harian yang gajiannya mingguan. Hari Libur yang dicatat admin tidak mengurangi.</p>
         <p>• Premi jabatan dibayar penuh bagi karyawan yang nilainya diisi, tidak tergantung absensi.</p>
+        <p>• Per jam (host live): gaji pokok = tarif per jam × total jam sesi live di periode (dari tab Sesi Live, bukan Absensi). Tanpa premi. Karyawan tanpa sesi live di periode itu dilewati.</p>
         <p>• Lembur dibayar langsung di hari itu, jadi tidak masuk hitungan otomatis. Kolom Bonus di Siapkan Gaji tetap bisa diisi manual untuk bonus lain.</p>
         <p>• Karyawan bulanan di periode yang bukan satu bulan penuh: tarif dan premi dihitung sebanding jumlah hari ÷ pembagi hari.</p>
         <p>• Karyawan yang gaji pokoknya belum diisi dilewati dan tetap bisa diisi manual.</p>
