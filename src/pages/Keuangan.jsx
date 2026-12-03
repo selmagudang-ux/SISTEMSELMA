@@ -800,6 +800,11 @@ export function DetailKelompokModal({ kelompok, tipe, list, rekeningList, subtit
 
   const anak = [...(sekarang.anak || [])].sort((a, b) => b.jumlah - a.jumlah);
   const total = anak.reduce((a, d) => a + d.jumlah, 0);
+  // Nama induk sudah ada di judul jendela, jadi di tiap baris dibuang: "Setoran dari Cab. BDG — Pencairan" -> "Pencairan".
+  const labelTanpaInduk = (l) => {
+    const awal = `${sekarang.label} — `;
+    return String(l).startsWith(awal) && String(l).length > awal.length ? String(l).slice(awal.length) : l;
+  };
 
   return (
     <ModalShell title={jalur.map((n) => n.label).join(" › ")} onClose={onClose}>
@@ -819,11 +824,8 @@ export function DetailKelompokModal({ kelompok, tipe, list, rekeningList, subtit
             }`}
           >
             <div className="min-w-0">
-              <div className="text-sm text-slate-200 truncate">{d.label}</div>
-              <div className="text-[11px] text-slate-500">
-                {d.isGrup ? "Sub Kategori" : "Rincian"} · {total > 0 ? Math.round((d.jumlah / total) * 100) : 0}% dari{" "}
-                {sekarang.label} · {d.isGrup ? "buka isinya" : "lihat transaksi"} ›
-              </div>
+              <div className="text-sm text-slate-200 break-words">{labelTanpaInduk(d.label)}</div>
+              <div className="text-[11px] text-slate-500">{d.isGrup ? "buka isinya" : "lihat transaksi"} ›</div>
             </div>
             <div className={`text-sm font-semibold shrink-0 ${tipe === "masuk" ? "text-emerald-400" : "text-red-400"}`}>
               {fmtRp(d.jumlah)}
