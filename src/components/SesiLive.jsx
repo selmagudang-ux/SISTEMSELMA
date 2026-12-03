@@ -8,21 +8,19 @@ import { BUKTI_ACCEPT } from "../lib/bukti";
 // Tab "Sesi Live" di menu Penggajian: sesi live host (karyawan bertipe "Host live") diinput manual per sesi:
 // tanggal, shift (siang/malam), lama live (jam), dan GMV. Aturan (sama dengan server, Edge Function gaji-admin):
 //   siang 3 jam = Rp 50.000, malam 2 jam = Rp 50.000; lebih/kurang jam dibayar sebanding lalu dibulatkan ribuan.
-//   Bonus per sesi: tiap kelipatan GMV Rp 10.000.000 = Rp 20.000.
+//   Bonus per HARI: GMV semua sesi host yang sama di hari yang sama dijumlah; tiap kelipatan Rp 10.000.000 = Rp 20.000.
 // Sesi bisa diisi admin (langsung disetujui) atau dikirim host dari HP (menunggu persetujuan admin, lengkap dengan
 // foto bukti durasi & GMV). Hanya sesi DISETUJUI yang dihitung jadi gaji.
 // Angka di layar ini hanya pratinjau; yang dipakai gaji adalah hitungan server di "Hitung otomatis".
 const ATURAN = { siang: { jamDasar: 3, upah: 50000 }, malam: { jamDasar: 2, upah: 50000 } };
 const GMV_KELIPATAN = 10000000;
 const BONUS_KELIPATAN = 20000;
-function hitungSesi(shift, durasi, gmv) {
+function hitungSesi(shift, durasi) {
   const a = ATURAN[shift];
   if (!a) return null;
-  return {
-    upah: Math.round((a.upah * angka(durasi)) / a.jamDasar / 1000) * 1000,
-    bonus: Math.floor(angka(gmv) / GMV_KELIPATAN) * BONUS_KELIPATAN,
-  };
+  return { upah: Math.round((a.upah * angka(durasi)) / a.jamDasar / 1000) * 1000 };
 }
+const bonusHari = (gmvHari) => Math.floor(angka(gmvHari) / GMV_KELIPATAN) * BONUS_KELIPATAN;
 // Datanya hanya lewat Edge Function gaji-admin (aksi sesi_live_daftar / sesi_live_simpan / sesi_live_hapus).
 
 const angka = (v) => Number(v) || 0;
@@ -86,15 +84,18 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
     const m = new Map();
     sesi.forEach((s) => {
       if ((s.status || "disetujui") !== "disetujui") return; // hanya sesi disetujui yang jadi gaji
-      const r = m.get(s.karyawan_id) || { jumlah: 0, jam: 0, upah: 0, bonus: 0 };
-      const h = hitungSesi(s.shift, s.durasi_jam, s.gmv);
+      const r = m.get(s.karyawan_id) || { jumlah: 0, jam: 0, upah: 0, hari: new Map() };
+      const h = hitungSesi(s.shift, s.durasi_jam);
       r.jumlah += 1;
       r.jam += angka(s.durasi_jam);
       r.upah += h?.upah || 0;
-      r.bonus += h?.bonus || 0;
+      r.hari.set(s.tanggal, (r.hari.get(s.tanggal) || 0) + angka(s.gmv)); // GMV semua sesi hari itu dijumlah
       m.set(s.karyawan_id, r);
     });
-    return [...m.entries()].map(([id, r]) => ({ id, ...r }));
+    return [...m.entries()].map(([id, r]) => {
+      const hariBonus = [...r.hari.entries()].filter(([, g]) => bonusHari(g) > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      return { id, jumlah: r.jumlah, jam: r.jam, upah: r.upah, bonus: hariBonus.reduce((t, [, g]) => t + bonusHari(g), 0), hariBonus };
+    });
   }, [sesi]);
 
   const jumlahMenunggu = useMemo(() => sesi.filter((s) => s.status === "menunggu").length, [sesi]);
@@ -182,7 +183,7 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
         <p className="text-sm font-medium text-md-on-surface">Sesi Live (gaji host per jam)</p>
         <p>• Catat tiap sesi live: tanggal, shift, lama live (jam), dan GMV tertinggi sesi itu.</p>
         <p>• <b>Siang</b>: 3 jam = Rp 50.000. <b>Malam</b>: 2 jam = Rp 50.000. Lebih atau kurang dari itu dihitung sebanding jam, lalu dibulatkan ke ribuan.</p>
-        <p>• <b>Bonus</b>: tiap kelipatan GMV Rp 10.000.000 = Rp 20.000 per sesi (20 juta = 40 ribu, 30 juta = 60 ribu).</p>
+        <p>• <b>Bonus</b>: GMV semua sesi host yang sama di hari yang sama dijumlah. Tiap kelipatan Rp 10.000.000 = Rp 20.000 (20 juta = 40 ribu, 30 juta = 60 ribu).</p>
         <p>• Hanya karyawan bertipe <b>Host live</b> di tab Pengaturan Gaji yang muncul di sini.</p>
         <p>• Setelah sesi dicatat, buka tab Siapkan Gaji lalu klik <b>Hitung otomatis</b> (pilih periode yang mencakup tanggal sesi).</p>
       </div>
@@ -269,10 +270,10 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
             </Field>
           </div>
           {(() => {
-            const h = hitungSesi(form.shift, Number(String(form.durasi).replace(",", ".")), form.gmv);
+            const h = hitungSesi(form.shift, Number(String(form.durasi).replace(",", ".")));
             return h ? (
               <p className="text-xs text-md-on-surface-variant mb-3">
-                Pratinjau sesi ini: gaji {rp(h.upah)}{h.bonus > 0 ? ` + bonus ${rp(h.bonus)}` : ""} = <b>{rp(h.upah + h.bonus)}</b>
+                Pratinjau gaji sesi ini: <b>{rp(h.upah)}</b>. Bonus GMV dihitung dari total GMV semua sesi host ini di hari yang sama.
               </p>
             ) : null;
           })()}
@@ -342,6 +343,11 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
               <div className="text-xs text-md-on-surface-variant">
                 Gaji {rp(r.upah)}{r.bonus > 0 ? ` + bonus ${rp(r.bonus)}` : ""} = <b>{rp(r.upah + r.bonus)}</b>
               </div>
+              {r.hariBonus.length > 0 && (
+                <div className="text-[11px] text-md-on-surface-variant mt-0.5">
+                  Bonus: {r.hariBonus.map(([t, g]) => `${t} (GMV ${rp(g)} = ${rp(bonusHari(g))})`).join("; ")}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -363,7 +369,7 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
                 <th className="px-2 py-3">Shift</th>
                 <th className="px-2 py-3">Lama live</th>
                 <th className="px-2 py-3">GMV</th>
-                <th className="px-2 py-3">Gaji + bonus</th>
+                <th className="px-2 py-3">Gaji sesi</th>
                 <th className="px-2 py-3">Bukti</th>
                 <th className="px-2 py-3">Status</th>
                 <th className="px-2 py-3">Catatan</th>
@@ -380,8 +386,8 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
                   <td className="px-2 py-2 whitespace-nowrap">{angka(s.gmv) > 0 ? rp(s.gmv) : "—"}</td>
                   <td className="px-2 py-2 whitespace-nowrap">
                     {(() => {
-                      const h = hitungSesi(s.shift, s.durasi_jam, s.gmv);
-                      return h ? rp(h.upah + h.bonus) : <span className="text-red-500">Shift belum diisi</span>;
+                      const h = hitungSesi(s.shift, s.durasi_jam);
+                      return h ? rp(h.upah) : <span className="text-red-500">Shift belum diisi</span>;
                     })()}
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
