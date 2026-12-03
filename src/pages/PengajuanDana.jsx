@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Plus, HandCoins, XCircle, Ban, ArrowRight, Paperclip, Send, X, Trash2, Loader2 } from "lucide-react";
 import { Badge, EmptyState, ModalShell, Field, inputClass, InputRupiah, InputTanggal, formatTanggalID } from "../components/ui";
-import { sb, fmtRp, PENANDA_ANTAR_ENTITAS, penandaUntukArah, daftarGaji, tandaiGajiDiterimaAdmin, labelPeriodeGaji } from "../lib/api";
+import { sb, fmtRp, PENANDA_ANTAR_ENTITAS, penandaUntukArah, daftarGaji, tandaiGajiDiterimaAdmin, labelPeriodeGaji, tandaiKeuanganGajiHostLive } from "../lib/api";
+import { daftarPengaturanGaji } from "../lib/gajiOtomatis";
 import { listKaryawan } from "../lib/absensi";
 import { bisa } from "../lib/constants";
 import { BUKTI_ACCEPT, fileAdalahPdf, daftarBukti, urlAdalahPdf } from "../lib/bukti";
@@ -66,6 +67,9 @@ export function usePengajuanDana(kodeTerikat) {
 
   return { rows, setRows, memuat, tabelAda, muat };
 }
+
+// Pengajuan gaji yang semua isinya host live (tipe per_jam) = kategori tersendiri, terpisah dari gaji harian + bulanan.
+const isGajiHostLive = (p) => p?.jenis === "gaji" && Array.isArray(p.rincian_gaji) && p.rincian_gaji.length > 0 && p.rincian_gaji.every((x) => x.tipe === "per_jam");
 
 export default function PengajuanDana({
   rows, memuat, tabelAda, muat, namaEnt, entitasList, kodeHolding,
@@ -191,6 +195,8 @@ export default function PengajuanDana({
           if (!(it.bukti || []).length && berkas.length) it.bukti = await unggahBuktiBanyak(berkas, `gaji-${it.id}`);
           const hasil = await tandaiGajiDiterimaAdmin(pw, it.id, { dibayarPusat: true, rekeningPusat: rekBaris[it.id] || rekPusat });
           it.selesai = true;
+          // Host live: tandai transaksi Keuangan-nya supaya masuk kategori "Gaji Host Live ..." (gagal tidak membatalkan pencatatan).
+          if (it.tipe === "per_jam") await tandaiKeuanganGajiHostLive(hasil).catch(() => {});
           if ((it.bukti || []).length) {
             // Simpan ke tabel gaji_bukti (tombol Bukti di Penggajian) lalu tempel ke transaksi gaji di Keuangan.
             // Gagal di sini tidak membatalkan pencatatan gaji; Penggajian menempelkan sisanya otomatis saat dibuka.
@@ -297,7 +303,7 @@ export default function PengajuanDana({
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     <div className="text-lg font-semibold text-sky-400">{fmtRp(p.jumlah)}</div>
                     {p.jenis === "gaji" ? (
-                      <Badge color="violet">Gaji karyawan — dibayar langsung oleh Pusat</Badge>
+                      isGajiHostLive(p) ? <Badge color="amber">Gaji host live — dibayar langsung oleh Pusat</Badge> : <Badge color="violet">Gaji karyawan — dibayar langsung oleh Pusat</Badge>
                     ) : (
                       <Badge color={p.jenis_usulan === "pinjaman" ? "amber" : "sky"}>Usulan: {PENANDA_ANTAR_ENTITAS[p.jenis_usulan] || p.jenis_usulan}</Badge>
                     )}
@@ -493,9 +499,14 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
     setMuatGaji(true);
     setGalatGaji("");
     try {
-      const [baris, kar] = await Promise.all([daftarGaji(pwGaji, { status: "draft", entitas: peminta }), listKaryawan(false, peminta)]);
+      const [baris, kar, pg] = await Promise.all([
+        daftarGaji(pwGaji, { status: "draft", entitas: peminta }),
+        listKaryawan(false, peminta),
+        daftarPengaturanGaji(pwGaji, peminta).catch(() => []), // gagal = semua dianggap gaji biasa
+      ]);
       const nama = new Map((kar || []).map((k) => [k.id, k.nama]));
-      setDraftGaji((baris || []).map((g) => ({ ...g, nama: nama.get(g.karyawan_id) || "—" })));
+      const tipe = new Map((pg || []).map((r) => [r.karyawan_id, r.tipe_gaji]));
+      setDraftGaji((baris || []).map((g) => ({ ...g, nama: nama.get(g.karyawan_id) || "—", tipe: tipe.get(g.karyawan_id) || null })));
       setPilihGaji({});
     } catch (e) {
       setGalatGaji(e.message || "Gagal membaca gaji.");
@@ -531,20 +542,30 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
       setMengunggah(false);
     }
     if (mode === "gaji") {
-      // Lampirkan slip gaji karyawan yang dipilih (satu PDF) di samping lampiran yang diunggah manual.
-      try {
-        const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
-        const file = slipGajiSebagaiFile({
-          daftar: gajiTerpilih.map((g) => ({ gaji: g, karyawan: { nama: g.nama, id_karyawan: g.id_karyawan } })),
-          identitas: { nama: labelEnt(peminta), alamat: [] },
-        });
-        bukti = [await unggahBukti(file, `slip-gaji-${peminta}`), ...bukti];
-      } catch {
-        window.alert("Slip gaji gagal dilampirkan otomatis. Pengajuan tetap dikirim tanpa slip.");
+      // Host live (tipe per_jam) dikirim sebagai pengajuan terpisah dari gaji harian + bulanan.
+      const kelompok = [
+        { label: "Gaji karyawan", daftar: gajiTerpilih.filter((g) => g.tipe !== "per_jam") },
+        { label: "Gaji host live", daftar: gajiTerpilih.filter((g) => g.tipe === "per_jam") },
+      ].filter((k) => k.daftar.length > 0);
+      for (const k of kelompok) {
+        // Lampirkan slip gaji karyawan yang dipilih (satu PDF per pengajuan) di samping lampiran yang diunggah manual.
+        let buktiK = bukti;
+        try {
+          const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
+          const file = slipGajiSebagaiFile({
+            daftar: k.daftar.map((g) => ({ gaji: g, karyawan: { nama: g.nama, id_karyawan: g.id_karyawan } })),
+            identitas: { nama: labelEnt(peminta), alamat: [] },
+          });
+          buktiK = [await unggahBukti(file, `slip-gaji-${peminta}`), ...bukti];
+        } catch {
+          window.alert("Slip gaji gagal dilampirkan otomatis. Pengajuan tetap dikirim tanpa slip.");
+        }
+        const rincianGaji = k.daftar.map((g) => ({ id: g.id, nama: g.nama, nominal: Number(g.nominal) || 0, periode: g.periode, tipe: g.tipe || null }));
+        const total = rincianGaji.reduce((a, x) => a + x.nominal, 0);
+        const ringkas = rincianGaji.slice(0, 3).map((x) => x.nama).join(", ") + (rincianGaji.length > 3 ? ` +${rincianGaji.length - 3} lainnya` : "");
+        const ok = await onSubmit({ peminta, pemberi, jenis: "modal", jumlah: total, keperluan: `${k.label}: ${ringkas}`, tanggalDibutuhkan, rekening: "", catatan: catatan.trim(), bukti: buktiK, rincianGaji });
+        if (ok === false) return; // gagal: berhenti, jangan kirim kelompok berikutnya
       }
-      const rincianGaji = gajiTerpilih.map((g) => ({ id: g.id, nama: g.nama, nominal: Number(g.nominal) || 0, periode: g.periode }));
-      const ringkas = rincianGaji.slice(0, 3).map((x) => x.nama).join(", ") + (rincianGaji.length > 3 ? ` +${rincianGaji.length - 3} lainnya` : "");
-      onSubmit({ peminta, pemberi, jenis: "modal", jumlah: jumlahNum, keperluan: `Gaji karyawan: ${ringkas}`, tanggalDibutuhkan, rekening: "", catatan: catatan.trim(), bukti, rincianGaji });
       return;
     }
     onSubmit({ peminta, pemberi, jenis, jumlah: jumlahNum, keperluan: keperluan.trim(), tanggalDibutuhkan, rekening, catatan: catatan.trim(), bukti });
@@ -713,7 +734,7 @@ function FormSetujuiGaji({ p, namaEnt, rekeningList, bolehBayar, saving, onClose
   const semuaAdaRek = sisa.length > 0 && sisa.every((x) => !!rekDipakai(x));
   const total = sisa.reduce((a, x) => a + (Number(x.nominal) || 0), 0);
   return (
-    <ModalShell title={`Bayar gaji ${p.kode}`} onClose={onClose} maxWidth="max-w-xl">
+    <ModalShell title={`Bayar ${isGajiHostLive(p) ? "gaji host live" : "gaji"} ${p.kode}`} onClose={onClose} maxWidth="max-w-xl">
       <div className="text-xs text-slate-400 mb-2">
         Gaji karyawan {namaEnt(p.entitas_peminta)} yang dibayar langsung oleh Pusat. Pastikan pembayaran ke karyawan sudah dilakukan.
       </div>

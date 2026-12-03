@@ -524,49 +524,68 @@ export default function Penggajian({ session, master, showToast }) {
         showToast?.("Tidak ada gaji draft yang bisa diajukan (kosong atau sudah diajukan).", "err");
         return;
       }
-      const rincian = daftar.map((g) => ({
-        id: g.id,
-        nama: peta.get(g.karyawan_id)?.nama || "—",
-        nominal: Number(g.nominal) || 0,
-        periode: g.periode,
-      }));
-      const total = rincian.reduce((a, x) => a + x.nominal, 0);
-      if (!window.confirm(`Ajukan gaji ${rincian.length} karyawan (${fmtRp(total)}) ke Pusat untuk periode ${labelPeriode(periode)}?\n\nPusat akan membayar langsung ke karyawan dan mencatatnya di pembukuan Pusat. Tidak ada transaksi di ${namaPT}.`)) return;
-      // Slip gaji semua karyawan yang diajukan dilampirkan otomatis (satu PDF) supaya Pusat bisa memeriksa rinciannya.
-      let buktiSlip = [];
-      try {
-        const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
-        const file = slipGajiSebagaiFile({ daftar: daftar.map((g) => ({ gaji: g, karyawan: peta.get(g.karyawan_id) })), identitas: identitasGaji() });
-        buktiSlip = [await unggahBukti(file, `slip-gaji-${ent}`)];
-      } catch {
-        showToast?.("Slip gaji gagal dilampirkan, pengajuan tetap dikirim tanpa lampiran.", "err");
-      }
-      const ringkas = rincian.slice(0, 3).map((x) => x.nama).join(", ") + (rincian.length > 3 ? ` +${rincian.length - 3} lainnya` : "");
-      await sb("pengajuan_dana", {
-        method: "POST",
-        body: JSON.stringify({
-          kode: kodePengajuanDana(),
-          entitas_peminta: ent,
-          entitas_pemberi: kodeHolding,
-          jenis_usulan: "modal",
-          jenis: "gaji",
-          rincian_gaji: rincian,
-          jumlah: total,
-          keperluan: `Gaji karyawan: ${ringkas} (periode ${labelPeriode(periode)})`,
-          tanggal_dibutuhkan: null,
-          rekening_tujuan: null,
-          catatan: null,
-          bukti_url: buktiSlip[0] || null,
-          bukti_urls: buktiSlip,
-          dibuat_oleh: session?.username || null,
-          dibuat_oleh_nama: session?.nama || session?.username || null,
-        }),
+      // Host live (tipe per_jam) diajukan sebagai pengajuan TERPISAH dari harian + bulanan, supaya Pusat bisa
+      // memproses & membukukannya di kategori sendiri.
+      const jenisDari = (g) => (tipeKaryawan.get(g.karyawan_id) === "per_jam" ? "per_jam" : "reguler");
+      const kelompok = [
+        { kunci: "reguler", label: "Gaji karyawan", daftar: daftar.filter((g) => jenisDari(g) === "reguler") },
+        { kunci: "per_jam", label: "Gaji host live", daftar: daftar.filter((g) => jenisDari(g) === "per_jam") },
+      ].filter((k) => k.daftar.length > 0).map((k) => {
+        const rincian = k.daftar.map((g) => ({
+          id: g.id,
+          nama: peta.get(g.karyawan_id)?.nama || "—",
+          nominal: Number(g.nominal) || 0,
+          periode: g.periode,
+          tipe: tipeKaryawan.get(g.karyawan_id) || null,
+        }));
+        return { ...k, rincian, total: rincian.reduce((a, x) => a + x.nominal, 0) };
       });
+      const rincianSemua = kelompok.flatMap((k) => k.rincian);
+      const totalSemua = kelompok.reduce((a, k) => a + k.total, 0);
+      const ringkasKelompok = kelompok.map((k) => `• ${k.label}: ${k.rincian.length} orang (${fmtRp(k.total)})`).join("\n");
+      if (!window.confirm(`Ajukan gaji ${rincianSemua.length} karyawan (${fmtRp(totalSemua)}) ke Pusat untuk periode ${labelPeriode(periode)}?\n\n${ringkasKelompok}\n\n${kelompok.length > 1 ? `Dikirim sebagai ${kelompok.length} pengajuan terpisah (host live tersendiri).\n\n` : ""}Pusat akan membayar langsung ke karyawan dan mencatatnya di pembukuan Pusat. Tidak ada transaksi di ${namaPT}.`)) return;
+      let slipGajiSebagaiFile = null;
+      try {
+        ({ slipGajiSebagaiFile } = await import("../lib/PdfGaji"));
+      } catch { /* dicoba per pengajuan di bawah */ }
+      for (const k of kelompok) {
+        // Slip gaji karyawan yang diajukan dilampirkan otomatis (satu PDF per pengajuan) supaya Pusat bisa memeriksa rinciannya.
+        let buktiSlip = [];
+        try {
+          if (!slipGajiSebagaiFile) throw new Error("PdfGaji tidak termuat");
+          const file = slipGajiSebagaiFile({ daftar: k.daftar.map((g) => ({ gaji: g, karyawan: peta.get(g.karyawan_id) })), identitas: identitasGaji() });
+          buktiSlip = [await unggahBukti(file, `slip-gaji-${k.kunci === "per_jam" ? "hostlive-" : ""}${ent}`)];
+        } catch {
+          showToast?.("Slip gaji gagal dilampirkan, pengajuan tetap dikirim tanpa lampiran.", "err");
+        }
+        const ringkas = k.rincian.slice(0, 3).map((x) => x.nama).join(", ") + (k.rincian.length > 3 ? ` +${k.rincian.length - 3} lainnya` : "");
+        await sb("pengajuan_dana", {
+          method: "POST",
+          body: JSON.stringify({
+            kode: kodePengajuanDana(),
+            entitas_peminta: ent,
+            entitas_pemberi: kodeHolding,
+            jenis_usulan: "modal",
+            jenis: "gaji",
+            rincian_gaji: k.rincian,
+            jumlah: k.total,
+            keperluan: `${k.label}: ${ringkas} (periode ${labelPeriode(periode)})`,
+            tanggal_dibutuhkan: null,
+            rekening_tujuan: null,
+            catatan: null,
+            bukti_url: buktiSlip[0] || null,
+            bukti_urls: buktiSlip,
+            dibuat_oleh: session?.username || null,
+            dibuat_oleh_nama: session?.nama || session?.username || null,
+          }),
+        });
+      }
       try { window.dispatchEvent(new Event("selma:dana-berubah")); } catch { /* abaikan */ }
-      showToast?.(`Pengajuan gaji ${rincian.length} karyawan terkirim ke Pusat.`);
+      showToast?.(kelompok.length > 1 ? `Pengajuan gaji ${rincianSemua.length} karyawan terkirim ke Pusat (${kelompok.length} pengajuan: karyawan & host live).` : `Pengajuan gaji ${rincianSemua.length} karyawan terkirim ke Pusat.`);
       await muat();
     } catch (e) {
       tanganiError(e, "Gagal mengajukan gaji ke Pusat.");
+      await muat(); // kalau ada pengajuan yang sudah terkirim sebelum error, tandanya ikut diperbarui
     } finally {
       setSibuk(null);
     }

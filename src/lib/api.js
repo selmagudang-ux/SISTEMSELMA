@@ -2769,12 +2769,35 @@ export function gajiPusatSebagaiPengeluaran(transaksi, master, kodeEntitas) {
       tipe: "keluar",
       rekening_tujuan: null,
       penanda: null,
-      kategori: `Gaji ${nama}`,
+      // Gaji host live (tipe per_jam) punya kategori sendiri, terpisah dari gaji harian + bulanan.
+      kategori: t.untuk_gaji.tipe === "per_jam" ? `Gaji Host Live ${nama}` : `Gaji ${nama}`,
       keterangan: t.keterangan || `Gaji ${t.untuk_gaji.karyawan || ""}`.trim(),
       _gajiPusat: true,
     });
   });
   return hasil;
+}
+
+// Tandai transaksi Keuangan hasil pembayaran gaji HOST LIVE (dipanggil setelah tandaiGajiDiterimaAdmin dibayar Pusat):
+// untuk_gaji.tipe = "per_jam" dan kategori "Gaji <cabang> — <komponen>" jadi "Gaji Host Live <cabang> — <komponen>",
+// supaya host live punya baris sendiri di Breakdown / Laba Rugi, terpisah dari gaji harian + bulanan.
+// Aman dipanggil berulang (yang sudah bertanda dilewati). Hasil: jumlah baris yang diubah.
+export async function tandaiKeuanganGajiHostLive(hasil) {
+  const dariArray = Array.isArray(hasil?.keuangan_transaksi_ids) ? hasil.keuangan_transaksi_ids : [];
+  const ids = [...new Set([...dariArray, hasil?.keuangan_transaksi_id].filter(Boolean).map(String))];
+  if (!ids.length) return 0;
+  const rows = (await sb(`keuangan_transaksi?select=id,kategori,untuk_gaji&id=in.(${ids.map(encodeURIComponent).join(",")})`)) || [];
+  let n = 0;
+  for (const r of rows) {
+    const patch = {};
+    if (r.untuk_gaji && typeof r.untuk_gaji === "object" && r.untuk_gaji.tipe !== "per_jam") patch.untuk_gaji = { ...r.untuk_gaji, tipe: "per_jam" };
+    const kat = String(r.kategori || "");
+    if (/^Gaji .+ — /.test(kat) && !/^Gaji Host Live /.test(kat)) patch.kategori = `Gaji Host Live ${kat.slice(5)}`;
+    if (!Object.keys(patch).length) continue;
+    await sb(`keuangan_transaksi?id=eq.${encodeURIComponent(String(r.id))}`, { method: "PATCH", body: JSON.stringify(patch) });
+    n++;
+  }
+  return n;
 }
 
 export function lingkupEntitas(transaksi, master, kodeEntitas) {

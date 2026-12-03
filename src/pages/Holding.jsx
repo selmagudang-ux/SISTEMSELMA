@@ -1829,9 +1829,10 @@ async function selaraskanNamaGajiCabang(kodeEnt, namaBaru) {
   const k = encodeURIComponent(kodeEnt);
   const baris = await sbAll(`keuangan_transaksi?select=kategori&untuk_gaji->>entitas=eq.${k}&kategori=like.${encodeURIComponent("Gaji*")}`);
   const lama = [...new Set((baris || []).map((r) => String(r.kategori || "")).filter((x) => /^Gaji .+ — /.test(x)))];
+  const awalanGaji = (kat) => (/^Gaji Host Live /.test(kat) ? "Gaji Host Live " : "Gaji "); // kategori host live tetap terpisah
   let diubah = 0;
   for (const kat of lama) {
-    const baru = `Gaji ${namaBaru} — ${kat.slice(kat.lastIndexOf(" — ") + 3)}`;
+    const baru = `${awalanGaji(kat)}${namaBaru} — ${kat.slice(kat.lastIndexOf(" — ") + 3)}`;
     if (baru === kat) continue;
     await sb(`keuangan_transaksi?kategori=eq.${encodeURIComponent(kat)}&untuk_gaji->>entitas=eq.${k}`, {
       method: "PATCH",
