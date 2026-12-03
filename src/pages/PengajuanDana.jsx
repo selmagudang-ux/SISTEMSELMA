@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { Plus, HandCoins, XCircle, Ban, ArrowRight, Paperclip, Send, X, Trash2, Loader2 } from "lucide-react";
 import { Badge, EmptyState, ModalShell, Field, inputClass, InputRupiah, InputTanggal, formatTanggalID } from "../components/ui";
 import { sb, fmtRp, PENANDA_ANTAR_ENTITAS, penandaUntukArah, daftarGaji, tandaiGajiDiterimaAdmin, labelPeriodeGaji, tandaiKeuanganGajiHostLive } from "../lib/api";
-import { daftarPengaturanGaji } from "../lib/gajiOtomatis";
+import { daftarPengaturanGaji, buktiLiveHost } from "../lib/gajiOtomatis";
 import { listKaryawan } from "../lib/absensi";
 import { bisa } from "../lib/constants";
 import { BUKTI_ACCEPT, fileAdalahPdf, daftarBukti, urlAdalahPdf } from "../lib/bukti";
@@ -70,6 +70,24 @@ export function usePengajuanDana(kodeTerikat) {
 
 // Pengajuan gaji yang semua isinya host live (tipe per_jam) = kategori tersendiri, terpisah dari gaji harian + bulanan.
 const isGajiHostLive = (p) => p?.jenis === "gaji" && Array.isArray(p.rincian_gaji) && p.rincian_gaji.length > 0 && p.rincian_gaji.every((x) => x.tipe === "per_jam");
+
+// Bukti live (foto/PDF durasi & GMV sesi live) yang dilampirkan di pengajuan gaji host live; dilipat supaya daftar tidak penuh.
+function BuktiLive({ urls }) {
+  const daftar = Array.isArray(urls) ? urls.filter(Boolean) : [];
+  if (!daftar.length) return null;
+  return (
+    <details className="w-full text-[11px] text-slate-400">
+      <summary className="cursor-pointer text-amber-400/90 hover:text-amber-300">Bukti live ({daftar.length})</summary>
+      <div className="flex flex-wrap gap-2 mt-1.5">
+        {daftar.map((u, i) => (
+          <a key={u} href={u} target="_blank" rel="noreferrer" title={`Bukti live ${i + 1} — klik untuk memperbesar`} className="block w-14 h-14 rounded-md border border-amber-500/30 overflow-hidden bg-slate-500/10">
+            {urlAdalahPdf(u) ? <div className="w-full h-full flex items-center justify-center text-[10px]">PDF {i + 1}</div> : <img src={u} alt={`Bukti live ${i + 1}`} loading="lazy" className="w-full h-full object-cover" />}
+          </a>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 export default function PengajuanDana({
   rows, memuat, tabelAda, muat, namaEnt, entitasList, kodeHolding,
@@ -315,8 +333,8 @@ export default function PengajuanDana({
                   {p.jenis === "gaji" && Array.isArray(p.rincian_gaji) && (
                     <div className="mt-1.5 rounded-lg border border-slate-800 bg-slate-950/60 divide-y divide-slate-800">
                       {p.rincian_gaji.map((it) => (
-                        <div key={it.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
-                          <span className="text-slate-200">{it.nama}{it.periode ? <span className="text-slate-500"> · {labelPeriodeGaji(it.periode)}</span> : null}</span>
+                        <div key={it.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs">
+                          <span className="text-slate-200">{it.nama}{it.periode ? <span className="text-slate-500"> · {labelPeriodeGaji(it.periode)}</span> : null}{it.jumlah_sesi ? <span className="text-slate-500"> · {it.jumlah_sesi} sesi</span> : null}</span>
                           <span className="flex items-center gap-2 text-slate-300">
                             {(Array.isArray(it.bukti) ? it.bukti : []).map((u, i) =>
                               urlAdalahPdf(u) ? (
@@ -331,6 +349,7 @@ export default function PengajuanDana({
                             )}
                             {fmtRp(it.nominal)}{it.selesai ? " ✓" : ""}
                           </span>
+                          <BuktiLive urls={it.bukti_live} />
                         </div>
                       ))}
                     </div>
@@ -560,7 +579,19 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
         } catch {
           window.alert("Slip gaji gagal dilampirkan otomatis. Pengajuan tetap dikirim tanpa slip.");
         }
-        const rincianGaji = k.daftar.map((g) => ({ id: g.id, nama: g.nama, nominal: Number(g.nominal) || 0, periode: g.periode, tipe: g.tipe || null }));
+        const rincianGaji = [];
+        for (const g of k.daftar) {
+          const item = { id: g.id, nama: g.nama, nominal: Number(g.nominal) || 0, periode: g.periode, tipe: g.tipe || null };
+          if (g.tipe === "per_jam") {
+            // Host live: lampirkan bukti live (sesi disetujui) per karyawan; gagal dimuat = tetap dikirim tanpa bukti live.
+            try {
+              const { urls, jumlahSesi } = await buktiLiveHost(pwGaji, peminta, g.karyawan_id, g.periode);
+              item.bukti_live = urls;
+              item.jumlah_sesi = jumlahSesi;
+            } catch { /* abaikan */ }
+          }
+          rincianGaji.push(item);
+        }
         const total = rincianGaji.reduce((a, x) => a + x.nominal, 0);
         const ringkas = rincianGaji.slice(0, 3).map((x) => x.nama).join(", ") + (rincianGaji.length > 3 ? ` +${rincianGaji.length - 3} lainnya` : "");
         const ok = await onSubmit({ peminta, pemberi, jenis: "modal", jumlah: total, keperluan: `${k.label}: ${ringkas}`, tanggalDibutuhkan, rekening: "", catatan: catatan.trim(), bukti: buktiK, rincianGaji });
@@ -756,6 +787,7 @@ function FormSetujuiGaji({ p, namaEnt, rekeningList, bolehBayar, saving, onClose
                 </select>
               )}
             </span>
+            <BuktiLive urls={it.bukti_live} />
             {!it.selesai && (
               <div className="w-full flex items-start gap-2 text-[11px] text-slate-400">
                 <Paperclip size={12} className="flex-shrink-0 mt-1" />

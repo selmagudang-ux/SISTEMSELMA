@@ -92,6 +92,14 @@ export const daftarSesiLive = (passwordAdmin, entitas, opsi = {}) =>
 export const simpanSesiLive = (passwordAdmin, sesi, entitas) =>
   panggilGajiAdmin("sesi_live_simpan", passwordAdmin, { ...sesi, entitas });
 
+// Bukti live (foto/PDF durasi & GMV) semua sesi DISETUJUI seorang host di sebuah periode gaji, untuk dilampirkan di
+// pengajuan gaji host live. Hasil: { urls: [url unik], jumlahSesi }. Sesi menunggu/ditolak tidak ikut.
+export async function buktiLiveHost(passwordAdmin, entitas, karyawanId, periode) {
+  const sesi = await daftarSesiLive(passwordAdmin, entitas, { periode, karyawanId, status: "disetujui" });
+  const urls = [...new Set((sesi || []).flatMap((x) => (Array.isArray(x.bukti_urls) ? x.bukti_urls : [])).filter(Boolean))];
+  return { urls, jumlahSesi: (sesi || []).length };
+}
+
 // Hapus satu sesi live berdasarkan id.
 export const hapusSesiLive = (passwordAdmin, id, entitas) =>
   panggilGajiAdmin("sesi_live_hapus", passwordAdmin, { id, entitas });

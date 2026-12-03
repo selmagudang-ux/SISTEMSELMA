@@ -17,7 +17,7 @@ import { BUKTI_ACCEPT, urlAdalahPdf } from "../lib/bukti";
 import PratinjauBerkas from "../components/PratinjauBerkas";
 import { muatBuktiGaji, simpanBuktiGaji, hapusBuktiGaji, sinkronBuktiKeKeuangan, sinkronBuktiTertunda } from "../lib/buktiGaji";
 import { listKaryawan, entitasAbsensi, pilihEntitasAbsensi } from "../lib/absensi";
-import { hitungGajiOtomatis, daftarPengaturanGaji } from "../lib/gajiOtomatis";
+import { hitungGajiOtomatis, daftarPengaturanGaji, buktiLiveHost } from "../lib/gajiOtomatis";
 import PengaturanGaji from "../components/PengaturanGaji";
 import SesiLive from "../components/SesiLive";
 import { EVENT_PILIH_PERIODE_GAJI } from "../components/PengingatGaji";
@@ -540,9 +540,27 @@ export default function Penggajian({ session, master, showToast }) {
         }));
         return { ...k, rincian, total: rincian.reduce((a, x) => a + x.nominal, 0) };
       });
+      // Host live: bukti live (foto/PDF durasi & GMV dari Sesi Live yang sudah disetujui) ikut dilampirkan per karyawan,
+      // di samping slip gaji, supaya Pusat bisa memeriksa jam live & GMV-nya.
+      let gagalBuktiLive = 0;
+      for (const k of kelompok) {
+        if (k.kunci !== "per_jam") continue;
+        for (let i = 0; i < k.rincian.length; i++) {
+          try {
+            const { urls, jumlahSesi } = await buktiLiveHost(pw, ent, k.daftar[i].karyawan_id, k.daftar[i].periode);
+            k.rincian[i] = { ...k.rincian[i], bukti_live: urls, jumlah_sesi: jumlahSesi };
+          } catch {
+            gagalBuktiLive++;
+          }
+        }
+      }
+      if (gagalBuktiLive) showToast?.(`Bukti live ${gagalBuktiLive} host gagal dimuat, pengajuan tetap dikirim tanpa bukti live untuk host tersebut.`, "err");
       const rincianSemua = kelompok.flatMap((k) => k.rincian);
       const totalSemua = kelompok.reduce((a, k) => a + k.total, 0);
-      const ringkasKelompok = kelompok.map((k) => `• ${k.label}: ${k.rincian.length} orang (${fmtRp(k.total)})`).join("\n");
+      const ringkasKelompok = kelompok.map((k) => {
+        const nBukti = k.rincian.reduce((a, x) => a + (x.bukti_live?.length || 0), 0);
+        return `• ${k.label}: ${k.rincian.length} orang (${fmtRp(k.total)})${k.kunci === "per_jam" ? ` — ${nBukti} bukti live dilampirkan` : ""}`;
+      }).join("\n");
       if (!window.confirm(`Ajukan gaji ${rincianSemua.length} karyawan (${fmtRp(totalSemua)}) ke Pusat untuk periode ${labelPeriode(periode)}?\n\n${ringkasKelompok}\n\n${kelompok.length > 1 ? `Dikirim sebagai ${kelompok.length} pengajuan terpisah (host live tersendiri).\n\n` : ""}Pusat akan membayar langsung ke karyawan dan mencatatnya di pembukuan Pusat. Tidak ada transaksi di ${namaPT}.`)) return;
       let slipGajiSebagaiFile = null;
       try {
