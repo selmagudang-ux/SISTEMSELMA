@@ -19,6 +19,7 @@ import { muatBuktiGaji, simpanBuktiGaji, hapusBuktiGaji, sinkronBuktiKeKeuangan,
 import { listKaryawan, entitasAbsensi, pilihEntitasAbsensi } from "../lib/absensi";
 import { hitungGajiOtomatis, daftarPengaturanGaji } from "../lib/gajiOtomatis";
 import PengaturanGaji from "../components/PengaturanGaji";
+import SesiLive from "../components/SesiLive";
 import { EVENT_PILIH_PERIODE_GAJI } from "../components/PengingatGaji";
 
 const STATUS_WARNA = { draft: "slate", diserahkan: "amber", diterima: "emerald", batal: "red" };
@@ -818,6 +819,7 @@ export default function Penggajian({ session, master, showToast }) {
         <button className={tab === "riwayat" ? btnFilled : btnOutlined} onClick={() => setTab("riwayat")}>Riwayat</button>
         <button className={tab === "laporan" ? btnFilled : btnOutlined} onClick={() => setTab("laporan")}>Laporan &amp; Slip</button>
         <button className={tab === "pengaturan" ? btnFilled : btnOutlined} onClick={() => setTab("pengaturan")}>Pengaturan Gaji</button>
+        <button className={tab === "sesilive" ? btnFilled : btnOutlined} onClick={() => setTab("sesilive")}>Sesi Live</button>
       </div>
 
       {tab === "siapkan" && (
@@ -1045,6 +1047,18 @@ export default function Penggajian({ session, master, showToast }) {
 
       {tab === "pengaturan" && (
         <PengaturanGaji
+          key={ent}
+          pw={pw}
+          ent={ent}
+          karyawan={karyawanAktif}
+          readOnly={readOnly}
+          showToast={showToast}
+          onError={tanganiError}
+        />
+      )}
+
+      {tab === "sesilive" && (
+        <SesiLive
           key={ent}
           pw={pw}
           ent={ent}
