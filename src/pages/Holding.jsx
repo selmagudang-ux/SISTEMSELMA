@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, Fragment } from "react";
 import { Plus, ArrowRightLeft, Landmark, Paperclip, AlertTriangle, Pencil, Trash2, TrendingUp, TrendingDown, Building2, ChevronDown, Wallet, Lightbulb, X } from "lucide-react";
 import { PageHeader, StatCard, EmptyState, inputClass, Badge, InputTanggal, formatTanggalID, ModalShell, Field, InputRupiah } from "../components/ui";
-import { sb, fmtRp, kodeRekeningPeran, LABEL_KAS, KAS_KECIL, KAS_BANK, URUTAN_KAS, PENANDA_ANTAR_ENTITAS, penandaUntukArah, kodeEntitasHolding, kodeHoldingPasti, ENTITAS_DEFAULT, bukanLabaRugi, pengaturanEntitas, breakdownPengeluaranKategori, breakdownPemasukanKategori } from "../lib/api";
+import { sb, sbAll, fmtRp, kodeRekeningPeran, LABEL_KAS, KAS_KECIL, KAS_BANK, URUTAN_KAS, PENANDA_ANTAR_ENTITAS, penandaUntukArah, kodeEntitasHolding, kodeHoldingPasti, ENTITAS_DEFAULT, bukanLabaRugi, pengaturanEntitas, breakdownPengeluaranKategori, breakdownPemasukanKategori } from "../lib/api";
 import { bolehTransferAntarEntitas, bisaTransferAntarEntitas, fiturTersediaEntitas, fiturMatiEntitas, bisa } from "../lib/constants";
 import PengajuanDana, { usePengajuanDana } from "./PengajuanDana";
 import { useKeuanganRentang } from "../lib/useKeuanganRentang";
@@ -1821,6 +1821,27 @@ function FiturPerusahaan({ e, master, reload, showToast }) {
 // Profil perusahaan: nama di kop nota & laporan, alamat kop, nama store, dan penanda Holding.
 // Disimpan di master_data tipe "entitas_set" (lihat pengaturanEntitas di lib/api.js) — perusahaan
 // baru cukup diisi di sini, tanpa ubah kode. Kosong = bawaan (OPS: kop Selma; lainnya: nama perusahaan).
+// Gaji cabang yang dibayar Pusat dicatat server dengan kategori berupa TEKS yang memuat nama cabang saat itu
+// ("Gaji <nama cabang> — Gaji Karyawan", dst.). Teks itu tidak ikut berubah waktu nama perusahaan diganti,
+// jadi di sini transaksi gaji milik perusahaan ini disamakan dengan nama terbarunya. Aman dipanggil berulang:
+// yang sudah sesuai tidak diubah. Hasil: jumlah nama kategori lama yang diperbarui.
+async function selaraskanNamaGajiCabang(kodeEnt, namaBaru) {
+  const k = encodeURIComponent(kodeEnt);
+  const baris = await sbAll(`keuangan_transaksi?select=kategori&untuk_gaji->>entitas=eq.${k}&kategori=like.${encodeURIComponent("Gaji*")}`);
+  const lama = [...new Set((baris || []).map((r) => String(r.kategori || "")).filter((x) => /^Gaji .+ — /.test(x)))];
+  let diubah = 0;
+  for (const kat of lama) {
+    const baru = `Gaji ${namaBaru} — ${kat.slice(kat.lastIndexOf(" — ") + 3)}`;
+    if (baru === kat) continue;
+    await sb(`keuangan_transaksi?kategori=eq.${encodeURIComponent(kat)}&untuk_gaji->>entitas=eq.${k}`, {
+      method: "PATCH",
+      body: JSON.stringify({ kategori: baru }),
+    });
+    diubah++;
+  }
+  return diubah;
+}
+
 function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
   const awal = pengaturanEntitas(master, e.kode);
   const [namaPT, setNamaPT] = useState(e.label || "");
@@ -1847,6 +1868,14 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
       if (namaPT.trim() && namaPT.trim() !== e.label && e.id) {
         await sb(`master_data?id=eq.${e.id}`, { method: "PATCH", body: JSON.stringify({ label: namaPT.trim() }) });
       }
+      // Samakan nama cabang di kategori gaji lama yang dibayar Pusat (teks tersimpan di transaksi). Dijalankan
+      // tiap simpan profil: kalau nama sudah pernah diganti sebelumnya, menekan Simpan lagi memperbaikinya.
+      let gajiDiselaraskan = 0;
+      try {
+        gajiDiselaraskan = await selaraskanNamaGajiCabang(e.kode, namaPT.trim() || e.label);
+      } catch {
+        showToast?.("Profil tersimpan, tetapi nama di kategori gaji lama belum bisa disamakan. Coba simpan lagi.", "err");
+      }
       await tulis(e.kode, "nama_usaha", namaUsaha.trim());
       await tulis(e.kode, "alamat", alamat.split("\n").map((x) => x.trim()).filter(Boolean).join("|"));
       await tulis(e.kode, "nama_store", namaStore.trim());
@@ -1860,7 +1889,7 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
           }
         }
       }
-      showToast?.(`Profil ${e.label} disimpan`);
+      showToast?.(gajiDiselaraskan > 0 ? `Profil ${e.label} disimpan. ${gajiDiselaraskan} nama kategori gaji lama ikut disamakan.` : `Profil ${e.label} disimpan`);
       await reload?.();
     } catch (err) {
       showToast?.(err.message || "Gagal menyimpan profil", "err");
