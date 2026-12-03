@@ -60,6 +60,7 @@ const teksSelisih = (n) => (n === 0 ? "Pas" : n > 0 ? `Lebih ${fmtRp(n)}` : `Kur
 // ---------------------------------------------------------
 export function LayarBukaShift({ session, onBuka, onKeluar }) {
   const [kasAwal, setKasAwal] = useState("");
+  const [nomorShift, setNomorShift] = useState(""); // opsional: diketik kasir; kosong = otomatis
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -68,7 +69,7 @@ export function LayarBukaShift({ session, onBuka, onKeluar }) {
     setSaving(true);
     setError("");
     try {
-      const shift = await bukaShift({ session, kasAwal });
+      const shift = await bukaShift({ session, kasAwal, nomorManual: nomorShift });
       bukaLaciSaatBukaKasir({ kasir: session?.nama || session?.username, kasAwal }); // cetak slip -> driver printer membuka laci
       onBuka(shift);
     } catch (e) {
@@ -90,6 +91,16 @@ export function LayarBukaShift({ session, onBuka, onKeluar }) {
 
         <label className="text-sm font-medium text-slate-300 mb-1.5 block">Kas awal (uang tunai di laci)</label>
         <InputUang value={kasAwal} onChange={setKasAwal} autoFocus />
+
+        <label className="text-sm font-medium text-slate-300 mt-4 mb-1.5 block">
+          Nomor shift <span className="text-slate-500 font-normal">(opsional, kosongkan = otomatis)</span>
+        </label>
+        <input
+          type="number" min="1" max="99" inputMode="numeric" value={nomorShift}
+          onChange={(e) => setNomorShift(e.target.value.slice(0, 2))}
+          placeholder="mis. 2"
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-base text-slate-100 placeholder:text-slate-600 focus:border-amber-500 focus:outline-none"
+        />
 
         {error && (
           <div className="mt-3 flex items-start gap-2 bg-red-500/10 border border-red-500/30 text-red-300 text-xs px-3 py-2 rounded-lg">

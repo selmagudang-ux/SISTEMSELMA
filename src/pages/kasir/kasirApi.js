@@ -301,8 +301,8 @@ export async function muatShiftAktif(session) {
   return rows?.[0] || null;
 }
 
-export async function bukaShift({ session, kasAwal }) {
-  return rpc("kasir_buka_shift", {
+export async function bukaShift({ session, kasAwal, nomorManual }) {
+  const shift = await rpc("kasir_buka_shift", {
     p: {
       entitas: entitasSesi(),
       kasir_id: String(session?.id ?? ""),
@@ -310,6 +310,19 @@ export async function bukaShift({ session, kasAwal }) {
       kas_awal: Number(kasAwal) || 0,
     },
   });
+  // Nomor shift yang diketik kasir (opsional, 1-99). Kosong = otomatis (urutan buka hari itu).
+  // Gagal menyimpan nomor TIDAK boleh menggagalkan buka kasir, jadi error diabaikan.
+  const n = parseInt(nomorManual, 10);
+  const idShift = shift?.id ?? shift?.[0]?.id;
+  if (idShift != null && Number.isInteger(n) && n >= 1 && n <= 99) {
+    try {
+      await rpc("kasir_set_nomor_shift", { p_shift: String(idShift), p_nomor: n });
+      if (shift && typeof shift === "object" && !Array.isArray(shift)) shift.nomor_manual = n;
+    } catch {
+      /* fungsi database belum dipasang / gagal: pakai nomor otomatis */
+    }
+  }
+  return shift;
 }
 
 export async function ringkasShift(shiftId) {
@@ -386,9 +399,12 @@ export async function nomorShiftHarian(shift) {
   const akhir = new Date(awal.getTime() + 24 * 3600 * 1000);
   const rows =
     (await sb(
-      `kasir_shift?select=id,buka_at&buka_at=gte.${encodeURIComponent(awal.toISOString())}&buka_at=lt.${encodeURIComponent(akhir.toISOString())}&order=buka_at.asc,id.asc`
+      `kasir_shift?select=id,buka_at,nomor_manual&buka_at=gte.${encodeURIComponent(awal.toISOString())}&buka_at=lt.${encodeURIComponent(akhir.toISOString())}&order=buka_at.asc,id.asc`
     )) || [];
   const idx = rows.findIndex((r) => String(r.id) === String(shift.id));
+  // Nomor yang diketik kasir saat buka kasir didahulukan; kalau kosong, pakai urutan buka hari itu.
+  const manual = rows[idx]?.nomor_manual ?? shift.nomor_manual;
+  if (manual !== null && manual !== undefined && manual !== "") return { nomor: Number(manual), tanggal: tgl, manual: true };
   return { nomor: idx >= 0 ? idx + 1 : rows.length + 1, tanggal: tgl };
 }
 
