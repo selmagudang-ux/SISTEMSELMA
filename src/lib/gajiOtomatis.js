@@ -78,10 +78,11 @@ export const hitungGajiOtomatis = (passwordAdmin, periode, entitas, tipeGaji) =>
 // ---- Sesi live host (karyawan bertipe gaji "per_jam"): jam live diinput manual per sesi ----
 
 // Daftar sesi live perusahaan (terbaru dulu, maks 1000). opsi: { periode?, karyawanId? }
-// Hasil: [{ id, karyawan_id, tanggal ("YYYY-MM-DD"), durasi_jam, catatan, dibuat_oleh, dibuat_pada }]
+// Hasil: [{ id, karyawan_id, tanggal ("YYYY-MM-DD"), shift, durasi_jam, gmv, catatan, bukti_urls, status, diajukan_oleh, alasan_tolak, dibuat_oleh, dibuat_pada }]
 export const daftarSesiLive = (passwordAdmin, entitas, opsi = {}) =>
   panggilGajiAdmin("sesi_live_daftar", passwordAdmin, {
     entitas,
+    status: opsi.status || undefined,
     periode: opsi.periode || undefined,
     karyawan_id: opsi.karyawanId || undefined,
   }).then((r) => r.data || []);
@@ -94,3 +95,8 @@ export const simpanSesiLive = (passwordAdmin, sesi, entitas) =>
 // Hapus satu sesi live berdasarkan id.
 export const hapusSesiLive = (passwordAdmin, id, entitas) =>
   panggilGajiAdmin("sesi_live_hapus", passwordAdmin, { id, entitas });
+
+// Keputusan admin atas sesi kiriman host (status "menunggu"): keputusan "setuju" | "tolak" (tolak wajib alasan).
+// Hanya sesi berstatus disetujui yang ikut dihitung di hitung_otomatis.
+export const putuskanSesiLive = (passwordAdmin, id, keputusan, alasan, entitas) =>
+  panggilGajiAdmin("sesi_live_putuskan", passwordAdmin, { id, keputusan, alasan: alasan || undefined, entitas });

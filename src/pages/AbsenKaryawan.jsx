@@ -1,8 +1,10 @@
 import { useState, useEffect } from "react";
-import { Clock, Loader2, AlertCircle, MapPin, LogOut, KeyRound, CheckCircle2, QrCode, Wallet, History, Download } from "lucide-react";
+import { Clock, Loader2, AlertCircle, MapPin, LogOut, KeyRound, CheckCircle2, QrCode, Wallet, History, Download, Video, Trash2 } from "lucide-react";
 import { gantiPasswordKaryawan, getAbsensiSettings, hitungJarakMeter, submitAbsen, daftarShift } from "../lib/absensi";
 import { fmtRp, lihatGajiDariQr, konfirmasiGajiDiterima, riwayatGajiKaryawan, labelPeriodeGaji } from "../lib/api";
 import { ScanKameraModal } from "../components/ScanKamera";
+import { daftarSesiLiveSaya, kirimSesiLive, hapusSesiLiveSaya, unggahBuktiLive } from "../lib/sesiLiveHost";
+import { BUKTI_ACCEPT } from "../lib/bukti";
 
 // Form absen Masuk/Pulang untuk karyawan, dipakai setelah login lewat
 // halaman Login gabungan (lib/unifiedLogin.js) — karyawan absen pakai akun
@@ -191,6 +193,7 @@ export function FormAbsen({ session, onLogout }) {
         </div>
 
         <KartuGaji session={session} />
+        <KartuSesiLive session={session} />
       </div>
     </div>
   );
@@ -536,6 +539,179 @@ function KartuGaji({ session }) {
           onDetect={onDetect}
           onClose={() => setScan(false)}
         />
+      )}
+    </div>
+  );
+}
+
+// =========================================================
+// SESI LIVE SAYA — khusus host live: kirim jam live + GMV + foto bukti. Sesi masuk "menunggu" sampai admin
+// menyetujui; hanya sesi disetujui yang dibayar. Password diketik di sini dan hanya ditahan di memori.
+// =========================================================
+const ATURAN_LIVE = { siang: 3, malam: 2 }; // jam dasar tiap shift (Rp 50.000 per sesi)
+const STATUS_LIVE = {
+  menunggu: ["Menunggu persetujuan", "text-amber-400"],
+  disetujui: ["Disetujui", "text-emerald-400"],
+  ditolak: ["Ditolak", "text-red-400"],
+};
+const hariIniLive = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+
+function KartuSesiLive({ session }) {
+  const [buka, setBuka] = useState(false);
+  const [pw, setPw] = useState("");
+  const [daftar, setDaftar] = useState(null);
+  const [tanggal, setTanggal] = useState(hariIniLive());
+  const [shift, setShift] = useState("siang");
+  const [durasi, setDurasi] = useState("3");
+  const [gmv, setGmv] = useState("");
+  const [catatan, setCatatan] = useState("");
+  const [files, setFiles] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+
+  const muat = async (kata = pw) => {
+    setLoading(true);
+    setError("");
+    try {
+      setDaftar(await daftarSesiLiveSaya(session.id_karyawan, kata));
+    } catch (e) {
+      setDaftar(null);
+      setError(e.message || "Gagal memuat sesi live.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const kirim = async () => {
+    setError("");
+    setInfo("");
+    const jam = Number(String(durasi).replace(",", "."));
+    if (!Number.isFinite(jam) || jam <= 0 || jam > 24) return setError("Lama live harus lebih dari 0 dan maksimal 24 jam.");
+    if (files.length === 0) return setError("Lampirkan foto bukti hasil live (durasi dan GMV).");
+    if (files.length > 5) return setError("Bukti maksimal 5 berkas.");
+    setLoading(true);
+    try {
+      const urls = await unggahBuktiLive(files, session.id_karyawan);
+      await kirimSesiLive(session.id_karyawan, pw, {
+        tanggal, shift, durasi_jam: jam, gmv: Number(String(gmv).replace(/\D/g, "")) || 0, catatan: catatan.trim(), bukti_urls: urls,
+      });
+      setInfo("Sesi terkirim. Admin akan memeriksa buktinya, gaji dihitung setelah disetujui.");
+      setFiles([]);
+      setGmv("");
+      setCatatan("");
+      setDaftar(await daftarSesiLiveSaya(session.id_karyawan, pw));
+    } catch (e) {
+      setError(e.message || "Gagal mengirim sesi live.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const hapus = async (s) => {
+    if (!window.confirm(`Hapus sesi ${s.tanggal} (${s.shift})?`)) return;
+    setLoading(true);
+    setError("");
+    try {
+      await hapusSesiLiveSaya(session.id_karyawan, pw, s.id);
+      setDaftar(await daftarSesiLiveSaya(session.id_karyawan, pw));
+    } catch (e) {
+      setError(e.message || "Gagal menghapus sesi.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 pt-4 border-t border-slate-800 space-y-3">
+      <button onClick={() => setBuka((v) => !v)} className="flex items-center gap-2 text-sm font-semibold text-amber-400">
+        <Video size={15} /> {buka ? "Tutup sesi live saya" : "Sesi live saya (khusus host live)"}
+      </button>
+
+      {buka && daftar === null && (
+        <div className="space-y-2">
+          <div className="text-xs text-slate-400">Masukkan password Anda untuk mengirim atau melihat sesi live.</div>
+          <input type="password" placeholder="Password Anda" className={inputGaji} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && pw && muat()} />
+          {error && <div className="text-xs text-red-300">{error}</div>}
+          <button onClick={() => muat()} disabled={loading || !pw} className="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-semibold py-2 rounded-lg">
+            {loading && <Loader2 size={12} className="animate-spin" />} Buka
+          </button>
+        </div>
+      )}
+
+      {buka && daftar !== null && (
+        <div className="space-y-3">
+          <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2.5">
+            <div className="text-xs font-semibold text-slate-200">Kirim sesi live</div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-[11px] text-slate-400">Tanggal
+                <input type="date" max={hariIniLive()} value={tanggal} onChange={(e) => setTanggal(e.target.value)} className={inputGaji} />
+              </label>
+              <label className="text-[11px] text-slate-400">Shift
+                <select value={shift} onChange={(e) => { setShift(e.target.value); setDurasi(String(ATURAN_LIVE[e.target.value])); }} className={inputGaji}>
+                  <option value="siang">Siang</option>
+                  <option value="malam">Malam</option>
+                </select>
+              </label>
+              <label className="text-[11px] text-slate-400">Lama live (jam)
+                <input type="text" inputMode="decimal" value={durasi} onChange={(e) => setDurasi(e.target.value.replace(/[^\d.,]/g, ""))} className={inputGaji} />
+              </label>
+              <label className="text-[11px] text-slate-400">GMV tertinggi (Rp)
+                <input type="text" inputMode="numeric" value={gmv ? Number(gmv).toLocaleString("id-ID") : ""} onChange={(e) => setGmv(e.target.value.replace(/\D/g, ""))} placeholder="0" className={inputGaji} />
+              </label>
+            </div>
+            <label className="block text-[11px] text-slate-400">Foto bukti hasil live (durasi dan GMV), maks 5
+              <input
+                type="file"
+                accept={BUKTI_ACCEPT}
+                multiple
+                onChange={(e) => { const fl = Array.from(e.target.files || []); setFiles((l) => [...l, ...fl].slice(0, 5)); e.target.value = ""; }}
+                className="block w-full text-xs text-slate-400 mt-1 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-slate-800 file:text-slate-200"
+              />
+            </label>
+            {files.length > 0 && (
+              <div className="space-y-0.5">
+                {files.map((f, i) => (
+                  <div key={`${f.name}-${i}`} className="flex items-center justify-between text-[11px] text-slate-300">
+                    <span className="truncate">{f.name}</span>
+                    <button type="button" className="text-red-300 ml-2" onClick={() => setFiles((l) => l.filter((_, k) => k !== i))}>hapus</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <input type="text" maxLength={200} placeholder="Catatan (opsional)" value={catatan} onChange={(e) => setCatatan(e.target.value)} className={inputGaji} />
+            {error && <div className="text-xs text-red-300">{error}</div>}
+            {info && <div className="text-xs text-emerald-300">{info}</div>}
+            <button onClick={kirim} disabled={loading} className="w-full flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm py-2.5 rounded-lg">
+              {loading && <Loader2 size={14} className="animate-spin" />} Kirim ke admin
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-xs font-semibold text-slate-200">Sesi saya (terbaru dulu)</div>
+            {daftar.length === 0 ? (
+              <div className="text-xs text-slate-500">Belum ada sesi live.</div>
+            ) : (
+              daftar.map((s) => {
+                const [label, warna] = STATUS_LIVE[s.status] || STATUS_LIVE.disetujui;
+                return (
+                  <div key={s.id} className="flex items-start justify-between gap-3 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2">
+                    <div>
+                      <div className="text-xs text-slate-200 capitalize">{s.tanggal} · {s.shift} · {Number(s.durasi_jam)} jam</div>
+                      <div className="text-[11px] text-slate-500">GMV {fmtRp(s.gmv || 0)}</div>
+                      <div className={`text-[11px] ${warna}`}>{label}{s.status === "ditolak" && s.alasan_tolak ? `: ${s.alasan_tolak}` : ""}</div>
+                    </div>
+                    {s.status !== "disetujui" && (
+                      <button onClick={() => hapus(s)} disabled={loading} className="text-slate-400 hover:text-red-300" aria-label="Hapus sesi">
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

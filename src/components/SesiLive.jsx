@@ -1,12 +1,16 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { Save, Loader2, Trash2, Pencil, X, Plus } from "lucide-react";
+import { Save, Loader2, Trash2, Pencil, X, Plus, Check, Paperclip } from "lucide-react";
 import { EmptyState, InputTanggal, InputRupiah, Field, inputClass, btnFilled, btnOutlined, btnText } from "./ui";
-import { daftarPengaturanGaji, daftarSesiLive, simpanSesiLive, hapusSesiLive } from "../lib/gajiOtomatis";
+import { daftarPengaturanGaji, daftarSesiLive, simpanSesiLive, hapusSesiLive, putuskanSesiLive } from "../lib/gajiOtomatis";
+import { unggahBuktiLive } from "../lib/sesiLiveHost";
+import { BUKTI_ACCEPT } from "../lib/bukti";
 
 // Tab "Sesi Live" di menu Penggajian: sesi live host (karyawan bertipe "Host live") diinput manual per sesi:
 // tanggal, shift (siang/malam), lama live (jam), dan GMV. Aturan (sama dengan server, Edge Function gaji-admin):
 //   siang 3 jam = Rp 50.000, malam 2 jam = Rp 50.000; lebih/kurang jam dibayar sebanding lalu dibulatkan ribuan.
 //   Bonus per sesi: tiap kelipatan GMV Rp 10.000.000 = Rp 20.000.
+// Sesi bisa diisi admin (langsung disetujui) atau dikirim host dari HP (menunggu persetujuan admin, lengkap dengan
+// foto bukti durasi & GMV). Hanya sesi DISETUJUI yang dihitung jadi gaji.
 // Angka di layar ini hanya pratinjau; yang dipakai gaji adalah hitungan server di "Hitung otomatis".
 const ATURAN = { siang: { jamDasar: 3, upah: 50000 }, malam: { jamDasar: 2, upah: 50000 } };
 const GMV_KELIPATAN = 10000000;
@@ -36,7 +40,9 @@ function siklusSekarang() {
   return { dari: f(awal), sampai: f(akhir) };
 }
 
-const FORM_KOSONG = () => ({ id: null, karyawan_id: "", tanggal: hariIniWIB(), shift: "siang", durasi: "3", gmv: "", catatan: "" });
+const FORM_KOSONG = () => ({ id: null, karyawan_id: "", tanggal: hariIniWIB(), shift: "siang", durasi: "3", gmv: "", catatan: "", bukti: [], files: [] });
+const LABEL_STATUS = { menunggu: "Menunggu", disetujui: "Disetujui", ditolak: "Ditolak" };
+const WARNA_STATUS = { menunggu: "text-amber-500", disetujui: "text-emerald-500", ditolak: "text-red-500" };
 
 export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onError }) {
   const [tipePerJam, setTipePerJam] = useState(() => new Map()); // karyawan_id -> true (hanya yang bertipe host live)
@@ -47,6 +53,8 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
   const [rentang, setRentang] = useState(siklusSekarang);
   const [filterKar, setFilterKar] = useState("");
   const [form, setForm] = useState(FORM_KOSONG);
+  const [filterStatus, setFilterStatus] = useState("");
+  const [putusId, setPutusId] = useState(null);
 
   const hostLive = useMemo(() => karyawan.filter((k) => tipePerJam.has(k.id)), [karyawan, tipePerJam]);
   const peta = useMemo(() => new Map(karyawan.map((k) => [k.id, k])), [karyawan]);
@@ -58,7 +66,7 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
     try {
       const [pg, rows] = await Promise.all([
         daftarPengaturanGaji(pw, ent),
-        daftarSesiLive(pw, ent, { periode: `${rentang.dari}_${rentang.sampai}`, karyawanId: filterKar || undefined }),
+        daftarSesiLive(pw, ent, { periode: `${rentang.dari}_${rentang.sampai}`, karyawanId: filterKar || undefined, status: filterStatus || undefined }),
       ]);
       setTipePerJam(new Map((pg || []).filter((p) => p.tipe_gaji === "per_jam").map((p) => [p.karyawan_id, true])));
       setSesi(rows || []);
@@ -68,7 +76,7 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
       setMemuat(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pw, ent, rentang.dari, rentang.sampai, filterKar, rentangValid]);
+  }, [pw, ent, rentang.dari, rentang.sampai, filterKar, filterStatus, rentangValid]);
 
   useEffect(() => {
     muat();
@@ -77,6 +85,7 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
   const ringkasan = useMemo(() => {
     const m = new Map();
     sesi.forEach((s) => {
+      if ((s.status || "disetujui") !== "disetujui") return; // hanya sesi disetujui yang jadi gaji
       const r = m.get(s.karyawan_id) || { jumlah: 0, jam: 0, upah: 0, bonus: 0 };
       const h = hitungSesi(s.shift, s.durasi_jam, s.gmv);
       r.jumlah += 1;
@@ -88,6 +97,8 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
     return [...m.entries()].map(([id, r]) => ({ id, ...r }));
   }, [sesi]);
 
+  const jumlahMenunggu = useMemo(() => sesi.filter((s) => s.status === "menunggu").length, [sesi]);
+
   const simpan = async () => {
     if (!form.karyawan_id) return showToast?.("Pilih host live dulu.", "err");
     if (!form.tanggal) return showToast?.("Isi tanggal sesi.", "err");
@@ -97,8 +108,12 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
     }
     setMenyimpan(true);
     try {
+      const baru = form.files.length ? await unggahBuktiLive(form.files, "admin") : [];
+      const bukti = [...form.bukti, ...baru];
+      if (bukti.length > 5) throw new Error("Bukti maksimal 5 berkas per sesi.");
       await simpanSesiLive(pw, {
         ...(form.id ? { id: form.id } : {}),
+        bukti_urls: bukti,
         karyawan_id: form.karyawan_id,
         tanggal: form.tanggal,
         shift: form.shift,
@@ -139,7 +154,25 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
   };
 
   const mulaiUbah = (s) =>
-    setForm({ id: s.id, karyawan_id: s.karyawan_id, tanggal: s.tanggal, shift: s.shift || "siang", durasi: String(angka(s.durasi_jam)), gmv: angka(s.gmv) || "", catatan: s.catatan || "" });
+    setForm({ id: s.id, karyawan_id: s.karyawan_id, tanggal: s.tanggal, shift: s.shift || "siang", durasi: String(angka(s.durasi_jam)), gmv: angka(s.gmv) || "", catatan: s.catatan || "", bukti: Array.isArray(s.bukti_urls) ? s.bukti_urls : [], files: [] });
+
+  const putuskan = async (s, keputusan) => {
+    let alasan = "";
+    if (keputusan === "tolak") {
+      alasan = (window.prompt("Alasan menolak sesi ini (akan dilihat host):") || "").trim();
+      if (!alasan) return;
+    }
+    setPutusId(s.id);
+    try {
+      await putuskanSesiLive(pw, s.id, keputusan, alasan, ent);
+      showToast?.(keputusan === "setuju" ? "Sesi disetujui." : "Sesi ditolak.");
+      await muat();
+    } catch (e) {
+      onError?.(e, "Gagal menyimpan keputusan.");
+    } finally {
+      setPutusId(null);
+    }
+  };
 
   if (karyawan.length === 0) return <EmptyState label="Belum ada karyawan aktif." />;
 
@@ -199,6 +232,31 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
             <Field label="GMV tertinggi sesi (Rp)">
               <InputRupiah value={form.gmv} onChange={(n) => setForm((f) => ({ ...f, gmv: n }))} placeholder="0" />
             </Field>
+            <Field label="Bukti durasi & GMV (foto/PDF, maks 5)">
+              <input
+                type="file"
+                accept={BUKTI_ACCEPT}
+                multiple
+                onChange={(e) => { const fl = Array.from(e.target.files || []); setForm((f) => ({ ...f, files: [...f.files, ...fl] })); e.target.value = ""; }}
+                className="block w-full text-xs text-md-on-surface-variant"
+              />
+              {(form.bukti.length > 0 || form.files.length > 0) && (
+                <div className="mt-1 space-y-0.5 text-[11px]">
+                  {form.bukti.map((u, i) => (
+                    <div key={u} className="flex items-center gap-2">
+                      <a href={u} target="_blank" rel="noreferrer" className="underline">Bukti tersimpan {i + 1}</a>
+                      <button type="button" className="text-red-500" onClick={() => setForm((f) => ({ ...f, bukti: f.bukti.filter((x) => x !== u) }))}>hapus</button>
+                    </div>
+                  ))}
+                  {form.files.map((f, i) => (
+                    <div key={`${f.name}-${i}`} className="flex items-center gap-2">
+                      <span>{f.name}</span>
+                      <button type="button" className="text-red-500" onClick={() => setForm((x) => ({ ...x, files: x.files.filter((_, k) => k !== i) }))}>hapus</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Field>
             <Field label="Catatan (opsional)">
               <input
                 type="text"
@@ -253,11 +311,27 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
             </select>
           </Field>
         </div>
+        <div className="w-44">
+          <Field label="Status">
+            <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className={inputClass}>
+              <option value="">Semua</option>
+              <option value="menunggu">Menunggu persetujuan</option>
+              <option value="disetujui">Disetujui</option>
+              <option value="ditolak">Ditolak</option>
+            </select>
+          </Field>
+        </div>
         <div className="mb-3">
           <button className={btnText} onClick={() => setRentang(siklusSekarang())}>Siklus gajian ini (23 s/d 22)</button>
         </div>
       </div>
       {!rentangValid && <p className="text-xs text-red-500">Tanggal &quot;dari&quot; harus sebelum atau sama dengan &quot;sampai&quot;.</p>}
+
+      {jumlahMenunggu > 0 && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-md-xl px-4 py-3 text-sm text-md-on-surface">
+          {jumlahMenunggu} sesi dikirim host dan menunggu persetujuan. Periksa foto buktinya, lalu klik <b>Setujui</b> atau <b>Tolak</b>. Sesi yang belum disetujui tidak ikut dihitung jadi gaji.
+        </div>
+      )}
 
       {ringkasan.length > 0 && (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -290,6 +364,8 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
                 <th className="px-2 py-3">Lama live</th>
                 <th className="px-2 py-3">GMV</th>
                 <th className="px-2 py-3">Gaji + bonus</th>
+                <th className="px-2 py-3">Bukti</th>
+                <th className="px-2 py-3">Status</th>
                 <th className="px-2 py-3">Catatan</th>
                 {!readOnly && <th className="px-2 py-3 w-24" />}
               </tr>
@@ -308,10 +384,32 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
                       return h ? rp(h.upah + h.bonus) : <span className="text-red-500">Shift belum diisi</span>;
                     })()}
                   </td>
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    {Array.isArray(s.bukti_urls) && s.bukti_urls.length > 0
+                      ? s.bukti_urls.map((u, i) => (
+                          <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline mr-2">
+                            <Paperclip size={12} />{i + 1}
+                          </a>
+                        ))
+                      : <span className="text-md-on-surface-variant">—</span>}
+                  </td>
+                  <td className="px-2 py-2">
+                    <span className={WARNA_STATUS[s.status || "disetujui"]}>{LABEL_STATUS[s.status || "disetujui"]}</span>
+                    {s.diajukan_oleh === "host" && <div className="text-[11px] text-md-on-surface-variant">dari host</div>}
+                    {s.status === "ditolak" && s.alasan_tolak && <div className="text-[11px] text-md-on-surface-variant">{s.alasan_tolak}</div>}
+                  </td>
                   <td className="px-2 py-2 text-md-on-surface-variant">{s.catatan || "—"}</td>
                   {!readOnly && (
                     <td className="px-2 py-2">
                       <div className="flex gap-1 justify-end">
+                        {s.status !== "disetujui" && (
+                          <button className={btnText} onClick={() => putuskan(s, "setuju")} disabled={putusId === s.id} aria-label="Setujui sesi" title="Setujui">
+                            {putusId === s.id ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                          </button>
+                        )}
+                        {s.status === "menunggu" && (
+                          <button className={btnText} onClick={() => putuskan(s, "tolak")} disabled={putusId === s.id} aria-label="Tolak sesi" title="Tolak"><X size={14} /></button>
+                        )}
                         <button className={btnText} onClick={() => mulaiUbah(s)} aria-label="Ubah sesi"><Pencil size={14} /></button>
                         <button className={btnText} onClick={() => hapus(s)} disabled={hapusId === s.id} aria-label="Hapus sesi">
                           {hapusId === s.id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
