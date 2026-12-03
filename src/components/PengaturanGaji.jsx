@@ -125,7 +125,7 @@ export default function PengaturanGaji({ pw, ent, karyawan, readOnly, showToast,
         <p>• <b>Harian</b>: dibayar mingguan, tiap Sabtu atau Minggu (gaji pokok per hari masuk).</p>
         <p>• <b>Lembur</b> dibayar langsung di hari itu, tidak lewat penggajian.</p>
         <p>• <b>Bulanan</b>: dibayar tiap tanggal 23 (periode 24 bulan lalu s/d 23 bulan ini).</p>
-        <p>• <b>Host live (per sesi)</b>: siang 3 jam = Rp 50.000, malam 2 jam = Rp 50.000, lebih/kurang dihitung sebanding jam (dibulatkan ribuan). Bonus Rp 20.000 tiap kelipatan GMV Rp 10 juta per sesi. Sesi diisi di tab Sesi Live. Tarif di bawah tidak dipakai.</p>
+        <p>• <b>Host live (per sesi)</b>: siang 3 jam = Rp 50.000, malam 2 jam = Rp 50.000, lebih/kurang dihitung sebanding jam (dibulatkan ribuan). Bonus Rp 20.000 tiap kelipatan GMV Rp 10 juta (GMV semua sesi di hari yang sama dijumlah). Sesi diisi di tab Sesi Live. Tarif di bawah tidak dipakai.</p>
         <p>• <b>Premi kehadiran</b> dan <b>premi jabatan</b> dibayar sebulan sekali, ikut gajian tanggal 23, untuk karyawan harian maupun bulanan. Premi kehadiran hanya untuk yang masuk penuh sebulan.</p>
         <p>• Premi jabatan hanya untuk karyawan tertentu: biarkan kosong/0 untuk yang tidak mendapatkannya.</p>
       </div>
