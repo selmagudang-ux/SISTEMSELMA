@@ -13,6 +13,7 @@ import { BUKTI_ACCEPT } from "../lib/bukti";
 // foto bukti durasi & GMV). Hanya sesi DISETUJUI yang dihitung jadi gaji.
 // Angka di layar ini hanya pratinjau; yang dipakai gaji adalah hitungan server di "Hitung otomatis".
 const ATURAN = { siang: { jamDasar: 3, upah: 50000 }, malam: { jamDasar: 2, upah: 50000 } };
+const MAKS_BUKTI = 30; // batas berkas bukti per sesi (harus sama dengan buktiValid di Edge Function gaji-admin)
 const GMV_KELIPATAN = 10000000;
 const BONUS_KELIPATAN = 20000;
 function hitungSesi(shift, durasi) {
@@ -111,7 +112,7 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
     try {
       const baru = form.files.length ? await unggahBuktiLive(form.files, "admin") : [];
       const bukti = [...form.bukti, ...baru];
-      if (bukti.length > 5) throw new Error("Bukti maksimal 5 berkas per sesi.");
+      if (bukti.length > MAKS_BUKTI) throw new Error(`Bukti maksimal ${MAKS_BUKTI} berkas per sesi.`);
       await simpanSesiLive(pw, {
         ...(form.id ? { id: form.id } : {}),
         bukti_urls: bukti,
@@ -233,7 +234,7 @@ export default function SesiLive({ pw, ent, karyawan, readOnly, showToast, onErr
             <Field label="GMV tertinggi sesi (Rp)">
               <InputRupiah value={form.gmv} onChange={(n) => setForm((f) => ({ ...f, gmv: n }))} placeholder="0" />
             </Field>
-            <Field label="Bukti durasi & GMV (foto/PDF, maks 5)">
+            <Field label={`Bukti durasi & GMV (foto/PDF, maks ${MAKS_BUKTI})`}>
               <input
                 type="file"
                 accept={BUKTI_ACCEPT}
