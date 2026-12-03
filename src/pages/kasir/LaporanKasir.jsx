@@ -280,6 +280,7 @@ export default function LaporanKasir({ master = {}, keuanganTransaksi = [] }) {
             <StatCard label="Void" value={r.voidCount} icon={Ban} iconColor="text-red-400" />
           </div>
           {data.ringkasEceran && data.ringkasGrosir && (
+            <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
               <StatCard label={`Omzet Eceran · ${data.ringkasEceran.jumlah} transaksi`} value={fmtRp(data.ringkasEceran.bersih)} icon={Receipt} iconColor="text-sky-400" />
               <StatCard label={`Omzet Grosir · ${data.ringkasGrosir.jumlah} transaksi`} value={fmtRp(data.ringkasGrosir.bersih)} icon={Boxes} iconColor="text-violet-400" />
@@ -295,6 +296,13 @@ export default function LaporanKasir({ master = {}, keuanganTransaksi = [] }) {
                 </>
               )}
             </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+              <StatCard label="Cash Eceran" value={fmtRp(data.ringkasEceran.cash)} icon={Wallet} iconColor="text-emerald-400" />
+              <StatCard label="Cashless Eceran (Transfer / QRIS)" value={fmtRp(data.ringkasEceran.cashless)} icon={Landmark} iconColor="text-sky-400" />
+              <StatCard label="Cash Grosir" value={fmtRp(data.ringkasGrosir.cash)} icon={Wallet} iconColor="text-emerald-400" />
+              <StatCard label="Cashless Grosir (Transfer / QRIS)" value={fmtRp(data.ringkasGrosir.cashless)} icon={Landmark} iconColor="text-sky-400" />
+            </div>
+            </>
           )}
           {bolehModal && persediaan.data && (
             <>
