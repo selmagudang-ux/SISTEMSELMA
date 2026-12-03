@@ -2760,7 +2760,9 @@ export function gajiPusatSebagaiPengeluaran(transaksi, master, kodeEntitas) {
     if (t.tipe !== "transfer" || !t.untuk_gaji) return;
     if (entDari(t.rekening) !== kodeEntitas) return; // hanya yang uangnya keluar dari rekening Pusat
     const kodeCabang = t.untuk_gaji.entitas;
-    const nama = t.untuk_gaji.entitas_nama || entitasList.find((e) => e.kode === kodeCabang)?.label || kodeCabang || "Cabang";
+    // Nama terbaru dari daftar perusahaan didahulukan. entitas_nama hanya salinan nama saat gaji dicatat,
+    // jadi kalau dipakai duluan, kategori ini tetap bernama lama setelah perusahaan diganti namanya.
+    const nama = entitasList.find((e) => e.kode === kodeCabang)?.label || t.untuk_gaji.entitas_nama || kodeCabang || "Cabang";
     hasil.push({
       ...t,
       id: `gajipusat-${t.id}`,
