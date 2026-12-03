@@ -204,6 +204,7 @@ export default function PengajuanDana({
       const daftar = (Array.isArray(p.rincian_gaji) ? p.rincian_gaji : []).map((x) => ({ ...x }));
       const gagal = [];
       const gagalBukti = [];
+      const dilepas = []; // gaji yang sudah dibatalkan/dihapus di Penggajian: dikeluarkan dari pengajuan ini
       for (const it of daftar) {
         if (it.selesai) continue;
         try {
@@ -230,31 +231,45 @@ export default function PengajuanDana({
             }
           }
         } catch (e) {
-          gagal.push(`${it.nama || "gaji"}: ${e.message}`);
+          // Gajinya sudah dibatalkan / dihapus di Penggajian (mis. pengajuan lama sebelum ada sinkronisasi): lepas dari pengajuan.
+          if (/berstatus batal|tidak ditemukan/i.test(e.message || "")) {
+            it.dilepas = true;
+            dilepas.push(it.nama || "gaji");
+          } else {
+            gagal.push(`${it.nama || "gaji"}: ${e.message}`);
+          }
         }
       }
-      if (daftar.length && daftar.every((x) => x.selesai)) {
+      const aktif = daftar.filter((x) => !x.dilepas);
+      const totalAktif = aktif.reduce((a, x) => a + (Number(x.nominal) || 0), 0);
+      const infoDilepas = dilepas.length ? ` (${dilepas.join(", ")} sudah dibatalkan/dihapus di Penggajian, dikeluarkan dari pengajuan)` : "";
+      if (aktif.length === 0 && dilepas.length) {
+        await sb(`pengajuan_dana?id=eq.${p.id}&status=eq.menunggu`, { method: "PATCH", body: JSON.stringify({ status: "dibatalkan", rincian_gaji: [] }) });
+        showToast?.(`Semua gaji di pengajuan ini sudah dibatalkan/dihapus di Penggajian, pengajuan dibatalkan.`);
+        setModal(null);
+      } else if (aktif.length && aktif.every((x) => x.selesai)) {
         const klaim = await sb(`pengajuan_dana?id=eq.${p.id}&status=eq.menunggu`, {
           method: "PATCH",
           body: JSON.stringify({
             status: "disetujui",
-            rincian_gaji: daftar,
-            jumlah_disetujui: Number(p.jumlah) || null,
+            rincian_gaji: aktif,
+            ...(dilepas.length ? { jumlah: totalAktif } : {}),
+            jumlah_disetujui: (dilepas.length ? totalAktif : Number(p.jumlah)) || null,
             diproses_oleh_nama: session?.nama || session?.username || null,
             diproses_at: new Date().toISOString(),
           }),
         });
         if (!klaim?.length) throw new Error("Gaji sudah tercatat dibayar Pusat, tetapi status pengajuan tidak berubah. Muat ulang.");
         showToast?.(
-          `Gaji ${daftar.length} karyawan dicatat dibayar Pusat` +
+          `Gaji ${aktif.length} karyawan dicatat dibayar Pusat${infoDilepas}` +
             (gagalBukti.length ? `. Bukti transfer ${gagalBukti.join(", ")} belum menempel di Keuangan (dicoba lagi otomatis saat Penggajian dibuka).` : ""),
           gagalBukti.length ? "err" : undefined
         );
         setModal(null);
       } else {
-        try { await sb(`pengajuan_dana?id=eq.${p.id}&status=eq.menunggu`, { method: "PATCH", body: JSON.stringify({ rincian_gaji: daftar }) }); } catch { /* abaikan */ }
-        setModal({ jenis: "setujuiGaji", p: { ...p, rincian_gaji: daftar } });
-        showToast?.(`Sebagian belum berhasil — ${gagal.join("; ")}`, "err");
+        try { await sb(`pengajuan_dana?id=eq.${p.id}&status=eq.menunggu`, { method: "PATCH", body: JSON.stringify({ rincian_gaji: aktif, ...(dilepas.length ? { jumlah: totalAktif } : {}) }) }); } catch { /* abaikan */ }
+        setModal({ jenis: "setujuiGaji", p: { ...p, rincian_gaji: aktif, ...(dilepas.length ? { jumlah: totalAktif } : {}) } });
+        showToast?.(`Sebagian belum berhasil — ${gagal.join("; ")}${infoDilepas}`, "err");
       }
       await muat();
       await reloadKeuangan?.();

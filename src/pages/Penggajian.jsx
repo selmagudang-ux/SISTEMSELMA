@@ -492,18 +492,59 @@ export default function Penggajian({ session, master, showToast }) {
     if (hasil?.token) bukaQr(g, hasil.token, hasil.kedaluwarsa);
   };
 
+  // Gaji yang dibatalkan/dihapus padahal sudah diajukan ke Pusat: keluarkan dari pengajuannya di Antar Entitas
+  // (jumlah & ringkasan dihitung ulang; kalau itu satu-satunya isi, pengajuan dibatalkan). Hanya pengajuan yang
+  // masih "menunggu"; yang sudah diproses Pusat tidak disentuh. Gagal di sini tidak membatalkan aksi di Penggajian.
+  const lepasDariPengajuan = async (g, kode) => {
+    if (!kode) return;
+    try {
+      const rows = await sb(`pengajuan_dana?kode=eq.${encodeURIComponent(kode)}&jenis=eq.gaji&status=eq.menunggu&select=id,rincian_gaji,keperluan`);
+      const p = rows?.[0];
+      if (!p) return;
+      const semua = Array.isArray(p.rincian_gaji) ? p.rincian_gaji : [];
+      const sisa = semua.filter((x) => x.id !== g.id);
+      if (sisa.length === semua.length) return;
+      let body;
+      if (sisa.length === 0) {
+        body = { status: "dibatalkan", rincian_gaji: [] };
+      } else {
+        const ringkas = sisa.slice(0, 3).map((x) => x.nama).join(", ") + (sisa.length > 3 ? ` +${sisa.length - 3} lainnya` : "");
+        const m = /^([^:]+): .*?( \(periode .*\))?$/.exec(p.keperluan || "");
+        body = {
+          rincian_gaji: sisa,
+          jumlah: sisa.reduce((a, x) => a + (Number(x.nominal) || 0), 0),
+          ...(m ? { keperluan: `${m[1]}: ${ringkas}${m[2] || ""}` } : {}),
+        };
+      }
+      await sb(`pengajuan_dana?id=eq.${p.id}&status=eq.menunggu`, { method: "PATCH", body: JSON.stringify(body) });
+      try { window.dispatchEvent(new Event("selma:dana-berubah")); } catch { /* abaikan */ }
+      showToast?.(sisa.length === 0 ? `Pengajuan ${kode} ikut dibatalkan (tidak ada gaji tersisa).` : `Gaji dikeluarkan dari pengajuan ${kode} di Antar Entitas.`);
+    } catch {
+      showToast?.(`Gaji sudah diubah, tetapi pengajuan ${kode} di Antar Entitas gagal diperbarui. Batalkan/ubah manual di Antar Entitas.`, "err");
+    }
+  };
+
   const batal = (g) => {
-    if (!window.confirm("Batalkan gaji ini? QR yang sudah dibuat tidak akan berlaku lagi.")) return;
-    jalankan(g, () => batalkanGaji(pw, g.id), "Gaji dibatalkan.");
+    const kode = diajukan.get(g.id);
+    const tambahan = kode ? `\n\nGaji ini sudah diajukan ke Pusat (${kode}). Gaji otomatis dikeluarkan dari pengajuan itu di Antar Entitas (kalau satu-satunya, pengajuan ikut dibatalkan).` : "";
+    if (!window.confirm(`Batalkan gaji ini? QR yang sudah dibuat tidak akan berlaku lagi.${tambahan}`)) return;
+    jalankan(g, () => batalkanGaji(pw, g.id), "Gaji dibatalkan.").then((r) => {
+      if (r) lepasDariPengajuan(g, kode);
+    });
   };
 
   const hapus = (g) => {
     const peringatan = g.status === "diterima"
       ? "Gaji ini SUDAH DITERIMA. Menghapusnya juga menghapus transaksi pengeluaran di menu Keuangan. Lanjutkan?"
       : "Hapus gaji ini?";
-    if (!window.confirm(peringatan)) return;
+    const kode = diajukan.get(g.id);
+    const tambahan = kode ? `\n\nGaji ini sudah diajukan ke Pusat (${kode}). Gaji otomatis dikeluarkan dari pengajuan itu di Antar Entitas (kalau satu-satunya, pengajuan ikut dibatalkan).` : "";
+    if (!window.confirm(peringatan + tambahan)) return;
     jalankan(g, () => hapusGaji(pw, g.id), "Gaji dihapus.").then((r) => {
-      if (r) hapusBuktiGaji(g.id).catch(() => {}); // bersihkan catatan bukti (tabel gaji_bukti)
+      if (r) {
+        hapusBuktiGaji(g.id).catch(() => {}); // bersihkan catatan bukti (tabel gaji_bukti)
+        lepasDariPengajuan(g, kode);
+      }
     });
   };
 
