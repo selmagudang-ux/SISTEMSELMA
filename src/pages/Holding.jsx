@@ -1,8 +1,9 @@
 import { useState, useMemo, useEffect, Fragment } from "react";
 import { Plus, ArrowRightLeft, Landmark, Paperclip, AlertTriangle, Pencil, Trash2, TrendingUp, TrendingDown, Building2, ChevronDown, Wallet, Lightbulb, X } from "lucide-react";
 import { PageHeader, StatCard, EmptyState, inputClass, Badge, InputTanggal, formatTanggalID, ModalShell, Field, InputRupiah } from "../components/ui";
-import { sb, sbAll, fmtRp, kodeRekeningPeran, LABEL_KAS, KAS_KECIL, KAS_BANK, URUTAN_KAS, PENANDA_ANTAR_ENTITAS, penandaUntukArah, kodeEntitasHolding, kodeHoldingPasti, ENTITAS_DEFAULT, bukanLabaRugi, pengaturanEntitas, breakdownPengeluaranKategori, breakdownPemasukanKategori } from "../lib/api";
+import { sb, sbAll, sbUploadFoto, fmtRp, kodeRekeningPeran, LABEL_KAS, KAS_KECIL, KAS_BANK, URUTAN_KAS, PENANDA_ANTAR_ENTITAS, penandaUntukArah, kodeEntitasHolding, kodeHoldingPasti, ENTITAS_DEFAULT, bukanLabaRugi, pengaturanEntitas, breakdownPengeluaranKategori, breakdownPemasukanKategori } from "../lib/api";
 import { bolehTransferAntarEntitas, bisaTransferAntarEntitas, fiturTersediaEntitas, fiturMatiEntitas, bisa } from "../lib/constants";
+import { kompresLogo } from "../lib/logoEntitas";
 import PengajuanDana, { usePengajuanDana } from "./PengajuanDana";
 import { useKeuanganRentang } from "../lib/useKeuanganRentang";
 import { useDataKas, hariIniLokal, awalBulanIni, unggahBuktiBanyak, fileCls } from "./AlurKas";
@@ -1851,7 +1852,25 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
   const [namaStore, setNamaStore] = useState(awal.nama_store || "");
   const [telepon, setTelepon] = useState(awal.telepon || "");
   const [holding, setHolding] = useState(awal.jenis === "holding");
+  const [logoUrl, setLogoUrl] = useState(awal.logo_url || "");
+  const [mengunggahLogo, setMengunggahLogo] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Logo langsung diunggah ke Storage begitu dipilih; tersimpan ke profil saat menekan "Simpan profil".
+  const pilihLogo = async (file) => {
+    if (!file) return;
+    setMengunggahLogo(true);
+    try {
+      const png = await kompresLogo(file);
+      const url = await sbUploadFoto(png, `logo/${String(e.kode).toLowerCase().replace(/[^a-z0-9_-]/g, "-")}-${Date.now()}.png`);
+      setLogoUrl(url);
+      showToast?.("Logo terunggah — tekan Simpan profil untuk menyimpan");
+    } catch (err) {
+      showToast?.(err.message || "Gagal mengunggah logo", "err");
+    } finally {
+      setMengunggahLogo(false);
+    }
+  };
 
   const simpan = async () => {
     if (saving) return;
@@ -1881,6 +1900,7 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
       await tulis(e.kode, "alamat", alamat.split("\n").map((x) => x.trim()).filter(Boolean).join("|"));
       await tulis(e.kode, "nama_store", namaStore.trim());
       await tulis(e.kode, "telepon", telepon.trim());
+      await tulis(e.kode, "logo_url", logoUrl.trim());
       await tulis(e.kode, "jenis", holding ? "holding" : "");
       // Hanya satu perusahaan yang boleh bertanda Holding.
       if (holding) {
@@ -1918,6 +1938,28 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
       </Field>
       <Field label="Nomor telepon (dicetak di surat jalan & label transfer)">
         <input className={inputClass} value={telepon} onChange={(x) => setTelepon(x.target.value)} placeholder="mis. 0812-3456-7890" inputMode="tel" />
+      </Field>
+      <Field label="Logo (tampil di kop surat jalan, surat retur & PDF lain)">
+        <div className="flex items-center gap-3">
+          <div className="w-16 h-16 rounded-lg border border-slate-800 bg-white flex items-center justify-center overflow-hidden flex-shrink-0">
+            {logoUrl ? (
+              <img src={logoUrl} alt="Logo" className="max-w-full max-h-full object-contain" />
+            ) : (
+              <span className="text-[10px] text-slate-400 text-center px-1">{isDefault ? "Logo bawaan Selma" : "Belum ada"}</span>
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs px-3 py-1.5 rounded-lg border border-slate-700 hover:border-amber-500/50 text-slate-300 cursor-pointer w-fit">
+              {mengunggahLogo ? "Mengunggah…" : logoUrl ? "Ganti logo" : "Pilih logo"}
+              <input type="file" accept="image/*" className="hidden" disabled={mengunggahLogo} onChange={(x) => { pilihLogo(x.target.files?.[0]); x.target.value = ""; }} />
+            </label>
+            {logoUrl && (
+              <button type="button" onClick={() => setLogoUrl("")} className="text-[11px] text-slate-500 hover:text-red-400 w-fit">
+                Hapus logo
+              </button>
+            )}
+          </div>
+        </div>
       </Field>
       {!isDefault && (
         <label className="flex items-center gap-2 text-[11px] text-slate-300 mb-3">

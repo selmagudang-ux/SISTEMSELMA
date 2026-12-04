@@ -69,19 +69,34 @@ export function buatPdfSuratRetur(d) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(14);
   doc.setTextColor(20, 20, 20);
-  teks(String(d.namaUsaha || "").toUpperCase(), M);
+  // Logo (kalau ada) di kiri kop; teks nama/alamat bergeser ke kanan logo.
+  const LOGO = 20; // mm
+  const yKop = y;
+  let xKop = M;
+  if (d.logo) {
+    try {
+      doc.addImage(d.logo, "PNG", M, yKop - 3, LOGO, LOGO);
+      xKop = M + LOGO + 4;
+    } catch {
+      /* logo gagal dimuat: lanjut tanpa logo */
+    }
+  }
+  teks(String(d.namaUsaha || "").toUpperCase(), xKop);
   y += 5.5;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(80, 80, 80);
   (d.alamat || []).forEach((a) => {
-    teks(a, M);
-    y += 4.2;
+    doc.splitTextToSize(String(a), W - M - xKop).forEach((ln) => {
+      teks(ln, xKop);
+      y += 4.2;
+    });
   });
   if (d.telepon) {
-    teks(`Telp. ${d.telepon}`, M);
+    teks(`Telp. ${d.telepon}`, xKop);
     y += 4.2;
   }
+  if (xKop > M) y = Math.max(y, yKop - 3 + LOGO + 1);
   y += 1;
   doc.setDrawColor(40, 40, 40);
   doc.setLineWidth(0.6);

@@ -51,7 +51,8 @@ function SuratReturModal({ data, onClose, showToast }) {
   const unduh = async () => {
     try {
       const m = await import("../lib/SuratReturPdf");
-      m.buatPdfSuratRetur(data);
+      const logo = data.ambilLogo ? await data.ambilLogo().catch(() => null) : null;
+      m.buatPdfSuratRetur({ ...data, logo });
     } catch (e) {
       showToast(`Gagal membuat PDF: ${e?.message || e}`, "err");
     }
@@ -5774,6 +5775,7 @@ export default function ModalRouter({
       namaUsaha: namaUsahaEntitas(master, ent),
       alamat: alamatEntitas(master, ent),
       telepon: teleponEntitas(master, ent),
+      ambilLogo: async () => (await import("../lib/logoEntitas")).ambilLogoPdf(master, ent),
       retur: rt,
       supplier: { nama: sup.nama, alamat: sup.alamat || "", telepon: sup.telepon || "" },
       baris: (modal.items || []).map((b) => ({ sku: b.sku, model: b.model_supplier || "", qty: b.qty, bon: b.no_invoice || b.kode_bon || b.kode_pesanan || "", alasan: b.catatan || "" })),
