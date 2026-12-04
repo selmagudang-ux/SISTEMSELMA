@@ -1,8 +1,9 @@
-import { useState, Fragment } from "react";
+import { useState, useEffect, Fragment } from "react";
 import { Plus, ChevronDown, ChevronRight, ChevronLeft, Trash2, AlertTriangle, Receipt, X, PackageCheck, PackageOpen, Clock, Pencil, Search, Truck, Wallet } from "lucide-react";
 import { PageHeader, EmptyState, StatCard, Badge, formatTanggalID, InputTanggal } from "../components/ui";
 import { detailModelPesanan, fmtRp, statusPesananMasuk, tahapPesanan, statusBongkar, statusKonfirmasiDatang, rincianBongkarBox } from "../lib/api";
 import { TAHAP_PESANAN_META, BONGKAR_META, KONFIRMASI_DATANG_META } from "../lib/constants";
+import { ambilSaldoKreditSemua } from "../lib/kreditSupplier";
 
 // "Qty Datang" = TOTAL fisik yang datang dari supplier (barang bagus +
 // barang rusak dijumlah jadi satu angka) — bukan cuma yang baik saja.
@@ -1145,6 +1146,21 @@ function DaftarBarangDatang({ pesananMasuk, setModal }) {
 // — supaya nama supplier konsisten & tidak beda ejaan tiap dicatat ulang.
 function SupplierList({ suppliers, setModal }) {
   const [q, setQ] = useState("");
+  // Saldo kredit retur tiap supplier (dari retur "Potong tagihan / saldo", dikurangi yang sudah dipakai di Pesan Barang).
+  const [kreditPeta, setKreditPeta] = useState(() => new Map());
+  useEffect(() => {
+    let batal = false;
+    const muat = () =>
+      ambilSaldoKreditSemua()
+        .then((m) => !batal && setKreditPeta(m))
+        .catch(() => {});
+    muat();
+    window.addEventListener("retur-berubah", muat);
+    return () => {
+      batal = true;
+      window.removeEventListener("retur-berubah", muat);
+    };
+  }, [suppliers]);
   const filtered = (suppliers || []).filter((s) => {
     const query = q.trim().toLowerCase();
     if (!query) return true;
@@ -1200,6 +1216,14 @@ function SupplierList({ suppliers, setModal }) {
                     {Array.isArray(s.models) && s.models.length > 0 && (
                       <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-sky-500/10 text-sky-400 flex-shrink-0">
                         {s.models.length} model
+                      </span>
+                    )}
+                    {(kreditPeta.get(s.nama) || 0) > 0 && (
+                      <span
+                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 flex-shrink-0"
+                        title="Kredit dari retur (potong tagihan), bisa dipakai di Pesan Barang"
+                      >
+                        Kredit retur {fmtRp(kreditPeta.get(s.nama))}
                       </span>
                     )}
                   </div>

@@ -728,6 +728,7 @@ export const GRUP_AKSI = [
       // Tanpa izin ini, role hanya melihat daftar pemetaan kode live (tidak bisa mengubah stok). Super Appa selalu boleh.
       // Tab "Barang Toko (POS)" di Master Barang (+ sub-menu Barang Toko). Dulu terkunci khusus Super Appa.
       { key: "sku.barang_toko", label: "Membuka & mengelola Barang Toko (POS) di Master Barang", bawaan: tak },
+      { key: "retur.hapus", label: "Menghapus retur supplier yang sudah Selesai (Barang Reject > Retur ke Supplier)", bawaan: tak },
       { key: "sku.barang_tiktok", label: "Kelola Barang TikTok (stok TikTok, kode live, mutasi, kirim ke toko, opname) di Master Barang", bawaan: tak },
       // Master Barang = katalog bersama milik Holding (1 SKU = 1 baris untuk semua PT). Membuat SKU BARU,
       // mengubah harga katalog, dan menonaktifkan/menghapus SKU hanya boleh akun yang diberi izin ini.

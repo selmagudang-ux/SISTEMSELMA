@@ -5,8 +5,9 @@ import { STAGE_META, COLOR, STAGE_ROLE, canAdvanceStage, roleLabel, isSuperadmin
 import {
   sb, sbAll, sbUploadFoto, kompresFotoProduk, calcHarga, fmtRp, labelFor, downloadFotos, nextKode, resolveHargaSku,
   totalDibayarPesanan, sisaHutangPesanan, hitungStatusBayar, saldoDepositPelanggan, rincianDepositPelanggan, todayDDMMYYYY,
-  detailModelPesanan, cariTujuanPencairan, ingatTujuanPencairan, statusKonfirmasiDatang, lingkupEntitas, cariAtauBuatRekeningTetap, identitasNotaEntitas, entitasSesi, ENTITAS_DEFAULT, rekeningEntitasSesi, gantiNamaSku,
+  detailModelPesanan, cariTujuanPencairan, ingatTujuanPencairan, statusKonfirmasiDatang, statusPesananMasuk, lingkupEntitas, cariAtauBuatRekeningTetap, identitasNotaEntitas, entitasSesi, ENTITAS_DEFAULT, rekeningEntitasSesi, gantiNamaSku, namaUsahaEntitas, alamatEntitas, teleponEntitas,
 } from "../lib/api";
+import { ambilSaldoKreditSupplier } from "../lib/kreditSupplier";
 import {
   BarangMasukForm, SkuEntryForm, BuatSkuBanyakForm, TempatkanRakForm, PindahRakForm, VerifikasiForm, VerifikasiBanyakForm, TambahRakForm, EditRakForm, AturZonaForm, BarangKeluarForm,
   GantiPasswordForm, PelangganForm, TokoForm, SupplierForm, BayarHutangForm, BayarHutangPelangganForm, CairkanDepositForm, KeuanganTransaksiForm, EditPembayaranForm,
@@ -16,6 +17,109 @@ import {
 } from "./forms";
 import VerifikasiIndukForm from "./VerifikasiIndukForm";
 import TempatkanRakBanyakForm from "./TempatkanRakBanyakForm";
+import ReturSupplierForm from "./ReturSupplierForm";
+
+// Pratinjau + aksi surat retur (PDF dimuat dinamis supaya jsPDF tidak ikut bundle awal).
+function SuratReturModal({ data, onClose, showToast }) {
+  const [teks, setTeks] = useState(null);
+  const [bukti, setBukti] = useState(Array.isArray(data.retur.bukti_urls) ? data.retur.bukti_urls : []);
+  const [mengunggah, setMengunggah] = useState(false);
+  // Foto surat bertanda tangan / resi / serah terima — ditambahkan ke retur setelah suratnya dibuat.
+  const unggahBukti = async (files) => {
+    if (!files.length) return;
+    setMengunggah(true);
+    try {
+      const baru = await unggahBuktiBanyak(files, "retur-supplier");
+      const gabung = [...bukti, ...baru];
+      await sb(`retur_supplier?id=eq.${data.retur.id}`, { method: "PATCH", body: JSON.stringify({ bukti_urls: gabung }) });
+      setBukti(gabung);
+      window.dispatchEvent(new Event("retur-berubah"));
+      showToast("Bukti tersimpan");
+    } catch (e) {
+      showToast(e?.message || "Gagal mengunggah bukti", "err");
+    } finally {
+      setMengunggah(false);
+    }
+  };
+  useEffect(() => {
+    let batal = false;
+    import("../lib/SuratReturPdf").then((m) => !batal && setTeks(m.teksSuratRetur(data)));
+    return () => {
+      batal = true;
+    };
+  }, []);
+  const unduh = async () => {
+    try {
+      const m = await import("../lib/SuratReturPdf");
+      m.buatPdfSuratRetur(data);
+    } catch (e) {
+      showToast(`Gagal membuat PDF: ${e?.message || e}`, "err");
+    }
+  };
+  const kirimWa = async () => {
+    const m = await import("../lib/SuratReturPdf");
+    const no = m.nomorWa(data.supplier?.telepon);
+    window.open(`https://wa.me/${no}?text=${encodeURIComponent(teks || "")}`, "_blank");
+  };
+  const salin = async () => {
+    try {
+      await navigator.clipboard.writeText(teks || "");
+      showToast("Teks surat disalin");
+    } catch {
+      showToast("Gagal menyalin teks", "err");
+    }
+  };
+  return (
+    <ModalShell title={`Surat Retur ${data.retur.kode_retur}`} onClose={onClose}>
+      <pre className="text-[11px] leading-relaxed whitespace-pre-wrap bg-slate-950 border border-slate-800 rounded-lg p-3 max-h-72 overflow-y-auto text-slate-300 mb-3">
+        {teks ?? "Memuat…"}
+      </pre>
+      <div className="grid grid-cols-3 gap-2">
+        <button onClick={unduh} className="py-2.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950">
+          Unduh PDF
+        </button>
+        <button onClick={kirimWa} disabled={!teks} className="py-2.5 rounded-lg text-xs font-medium border border-slate-700 text-slate-200 hover:border-amber-500/50 disabled:opacity-40">
+          Kirim WhatsApp
+        </button>
+        <button onClick={salin} disabled={!teks} className="py-2.5 rounded-lg text-xs font-medium border border-slate-700 text-slate-200 hover:border-amber-500/50 disabled:opacity-40">
+          Salin Teks
+        </button>
+      </div>
+      <div className="mt-4 pt-3 border-t border-slate-800">
+        <div className="text-xs text-slate-400 mb-1.5">Bukti (surat yang sudah ditandatangani, resi pengiriman, atau serah terima)</div>
+        {bukti.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {bukti.map((u, i) => (
+              <a key={i} href={u} target="_blank" rel="noreferrer" className="text-[11px] text-amber-400 hover:underline border border-slate-800 rounded px-2 py-0.5">
+                Bukti {i + 1}
+              </a>
+            ))}
+          </div>
+        )}
+        <label className="flex items-center justify-center gap-2 border border-dashed border-slate-700 hover:border-amber-500/60 rounded-lg px-3 py-3 text-xs text-slate-400 hover:text-slate-200 cursor-pointer">
+          {mengunggah ? "Mengunggah…" : "Unggah foto atau PDF bukti (bisa nanti)"}
+          <input
+            type="file"
+            accept="image/*,application/pdf"
+            multiple
+            disabled={mengunggah}
+            className="hidden"
+            onChange={(e) => {
+              unggahBukti(Array.from(e.target.files || []));
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+
+      {!data.supplier?.telepon && (
+        <div className="text-[11px] text-slate-500 mt-2">
+          Nomor telepon supplier belum diisi di Data Supplier, jadi WhatsApp terbuka tanpa nomor tujuan.
+        </div>
+      )}
+    </ModalShell>
+  );
+}
 import { changeOwnPassword } from "../lib/auth";
 import { unggahBuktiBanyak, gabungUrlBuktiJadiPdf } from "../pages/AlurKas";
 import { daftarBukti, urlAdalahPdf, BUKTI_MAKS_TANPA_GABUNG } from "../lib/bukti";
@@ -3872,9 +3976,18 @@ export default function ModalRouter({
         saving={saving}
         initial={prefill || undefined}
         suppliers={suppliers}
-        onSubmit={({ tanggal, supplier, jenis, bonList, fotoList }) =>
+        onSubmit={({ tanggal, supplier, jenis, bonList, fotoList, kreditPakai }) =>
           run(async () => {
             await syncSupplierMaster(suppliers, supplier);
+            // Kredit retur supplier yang dipakai memotong pembayaran: cek ulang saldo terbaru dulu.
+            let sisaKredit = Math.max(Number(kreditPakai) || 0, 0);
+            if (sisaKredit > 0) {
+              const saldoTerbaru = await ambilSaldoKreditSupplier(supplier);
+              if (sisaKredit > saldoTerbaru) {
+                throw new Error(`Kredit retur ${supplier} tinggal ${fmtRp(saldoTerbaru)}, kurang dari yang dipakai`);
+              }
+            }
+            let kreditTerpakaiTotal = 0;
             // Satu toko/supplier bisa sekaligus input beberapa bon (lihat
             // PesanBarangForm) — tiap bon jadi baris pesanan_masuk sendiri
             // dengan kode_pesanan PSN- sendiri-sendiri, tapi toko & tanggal
@@ -3905,17 +4018,22 @@ export default function ModalRouter({
             for (let i = 0; i < bonList.length; i++) {
               const { totalHarga, catatan } = bonList[i];
               const kodePesan = `PSN-${String(nomorAwal + i).padStart(4, "0")}`;
+              // Bagian kredit retur untuk bon ini; sisanya baru uang yang benar-benar keluar.
+              const kreditBon = Math.min(sisaKredit, totalHarga);
+              sisaKredit -= kreditBon;
+              kreditTerpakaiTotal += kreditBon;
+              const bayarTunai = totalHarga - kreditBon;
               // Kategori & rekening pembayaran disiapkan SEBELUM pesanan disimpan, supaya kalau
               // gagal di sini tidak tersisa baris pesanan tanpa pencatatan keuangannya.
               let kategoriSupplier = null;
               let rekeningSupplier = null;
-              if (totalHarga > 0) {
+              if (bayarTunai > 0) {
                 kategoriSupplier = await cariAtauBuatMasterTetap("kategori_keluar", KATEGORI_PEMBAYARAN_SUPPLIER);
                 rekeningSupplier = await cariAtauBuatRekeningTetap(master, REKENING_PEMBAYARAN_SUPPLIER, suggestKode, "pembayaran_supplier");
               }
               // Bukti pembayaran (opsional) diunggah SEBELUM pesanan disimpan: kalau unggah gagal, belum ada baris
               // pesanan/keuangan yang tersimpan, jadi tidak ada data setengah jadi. Hanya untuk bon yang ada nominalnya.
-              const buktiBayar = totalHarga > 0 && fotoList?.length ? await unggahBuktiBanyak(fotoList, `pesan-${kodePesan}`) : [];
+              const buktiBayar = bayarTunai > 0 && fotoList?.length ? await unggahBuktiBanyak(fotoList, `pesan-${kodePesan}`) : [];
               const [pesananBaru] = await sb("pesanan_masuk", {
                 method: "POST",
                 body: JSON.stringify({
@@ -3951,23 +4069,48 @@ export default function ModalRouter({
                 }),
               });
 
+              // Kredit retur yang dipakai dicatat dulu (terhubung ke pesanan lewat pesanan_id).
+              // Gagal -> pesanan dibatalkan lagi supaya tidak setengah jadi.
+              if (kreditBon > 0) {
+                try {
+                  await sb("supplier_kredit_pakai", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      tanggal, supplier, jumlah: kreditBon, pesanan_id: pesananBaru.id, kode_pesanan: kodePesan,
+                      keterangan: `Dipakai di ${kodePesan}`, entitas: session?.entitas || null,
+                    }),
+                  });
+                } catch (e) {
+                  await sb(`pesanan_masuk?id=eq.${pesananBaru.id}`, { method: "DELETE" }).catch(() => {});
+                  throw e;
+                }
+              }
+
               // Begitu bon dipesan (ada nominal kesepakatan), langsung catat
               // sebagai Pengeluaran di Keuangan — TIDAK menunggu barang
               // datang/dikonfirmasi, karena pembayaran ke supplier biasanya
-              // sudah keluar duluan saat pesan.
-              if (totalHarga > 0) {
-                const [transaksiSupplier] = await sb("keuangan_transaksi", {
-                  method: "POST",
-                  body: JSON.stringify({
-                    tanggal,
-                    ...(buktiBayar.length ? { bukti_urls: buktiBayar, bukti_url: buktiBayar[0] } : {}),
-                    tipe: "keluar",
-                    rekening: rekeningSupplier,
-                    kategori: kategoriSupplier,
-                    jumlah: totalHarga,
-                    keterangan: `Pesan Barang · ${kodePesan}${supplier ? ` — ${supplier}` : ""}`,
-                  }),
-                });
+              // sudah keluar duluan saat pesan. Yang dicatat cuma uang yang
+              // benar-benar keluar (total dikurangi kredit retur yang dipakai).
+              if (bayarTunai > 0) {
+                let transaksiSupplier;
+                try {
+                  [transaksiSupplier] = await sb("keuangan_transaksi", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      tanggal,
+                      ...(buktiBayar.length ? { bukti_urls: buktiBayar, bukti_url: buktiBayar[0] } : {}),
+                      tipe: "keluar",
+                      rekening: rekeningSupplier,
+                      kategori: kategoriSupplier,
+                      jumlah: bayarTunai,
+                      keterangan: `Pesan Barang · ${kodePesan}${supplier ? ` — ${supplier}` : ""}${kreditBon > 0 ? ` (potong kredit retur ${fmtRp(kreditBon)})` : ""}`,
+                    }),
+                  });
+                } catch (e) {
+                  if (kreditBon > 0) await sb(`supplier_kredit_pakai?pesanan_id=eq.${pesananBaru.id}`, { method: "DELETE" }).catch(() => {});
+                  await sb(`pesanan_masuk?id=eq.${pesananBaru.id}`, { method: "DELETE" }).catch(() => {});
+                  throw e;
+                }
                 // Simpan id baris Keuangan ini di pesanan_masuk-nya
                 // (`keuangan_transaksi_id`) supaya begitu No. Resi diisi
                 // nanti di "Tandai Status Kedatangan", keterangannya bisa
@@ -3980,6 +4123,7 @@ export default function ModalRouter({
                 });
               }
             }
+            if (kreditTerpakaiTotal > 0) return `Pesanan dicatat — kredit retur ${fmtRp(kreditTerpakaiTotal)} dipakai, konfirmasi begitu barang datang`;
           }, bonList.length > 1 ? `${bonList.length} bon dicatat — konfirmasi tiap bon begitu barangnya datang` : "Pesanan dicatat — konfirmasi begitu barang datang")
         }
       />
@@ -4702,6 +4846,8 @@ export default function ModalRouter({
                   }
 
                   // 3) Baru hapus riwayat penerimaan & baris pesanan ini.
+                  // Kredit retur supplier yang dipakai pesanan ini dikembalikan ke saldo (baris pemakaiannya dihapus).
+                  await sb(`supplier_kredit_pakai?pesanan_id=eq.${pesananId}`, { method: "DELETE" }).catch(() => {});
                   await sb(`pesanan_penerimaan?pesanan_id=eq.${pesananId}`, { method: "DELETE" });
                   await sb(`pesanan_masuk?id=eq.${pesananId}`, { method: "DELETE" });
 
@@ -5452,6 +5598,389 @@ export default function ModalRouter({
   // Hapus satu baris catatan di menu "Rusak". Ini cuma menghapus catatan
   // riwayatnya saja — TIDAK mengubah stok (qty rusak memang dari awal tidak
   // pernah ikut masuk stok, jadi tidak ada apa-apa yang perlu dikoreksi balik).
+  // ===== Retur Barang Reject ke supplier: Menunggu -> Diajukan -> Diretur =====
+  // Tahap 1 "retur-supplier": diajukan, hasil dari supplier belum diketahui.
+  if (modal.type === "retur-supplier") {
+    const itemsRetur = modal.items || [];
+    return (
+      <ReturSupplierForm
+        mode="ajukan"
+        items={itemsRetur}
+        suppliers={suppliers}
+        master={master}
+        onClose={close}
+        saving={saving}
+        onSubmit={(d) =>
+          run(async () => {
+            // Satu retur per supplier (pilihan boleh campur supplier).
+            const dibuat = [];
+            try {
+              for (const g of d.grup) {
+                const kodeRetur = `RTS-${d.tanggal.replace(/-/g, "")}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+                const [retur] = await sb("retur_supplier", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    kode_retur: kodeRetur, tanggal: d.tanggal, supplier: g.supplier,
+                    penyelesaian: null, status: "diajukan", nilai: 0,
+                    catatan: d.catatan || null, bukti_urls: [], entitas: session?.entitas || null,
+                  }),
+                });
+                dibuat.push({ retur, items: g.items });
+                const ids = g.items.map((r) => r.id).join(",");
+                await sb(`barang_rusak?id=in.(${ids})`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ status_retur: "diajukan", retur_id: retur.id }),
+                });
+              }
+            } catch (e) {
+              // Batalkan semua yang sudah terbuat supaya tidak setengah jadi.
+              for (const x of dibuat) {
+                await sb(`barang_rusak?retur_id=eq.${x.retur.id}`, { method: "PATCH", body: JSON.stringify({ status_retur: "menunggu", retur_id: null }) }).catch(() => {});
+                await sb(`retur_supplier?id=eq.${x.retur.id}`, { method: "DELETE" }).catch(() => {});
+              }
+              throw e;
+            }
+            window.dispatchEvent(new Event("retur-berubah"));
+            if (dibuat.length === 1) {
+              // Satu supplier: langsung tampilkan surat retur-nya (cetak / kirim / salin).
+              setModal({ type: "surat-retur", retur: dibuat[0].retur, items: dibuat[0].items });
+              return `Retur ${dibuat[0].retur.kode_retur} diajukan — surat retur siap`;
+            }
+            // Beberapa supplier: tutup form, buka tab Retur ke Supplier (surat per supplier dibuka dari sana).
+            close();
+            window.dispatchEvent(new Event("retur-buka-tab"));
+            return `${dibuat.length} retur diajukan (satu per supplier) — buka Surat Retur di masing-masing`;
+          }, "Retur diajukan", { keepOpen: true })
+        }
+      />
+    );
+  }
+
+  // Tahap 2 "selesaikan-retur": hasil dari supplier sudah diketahui.
+  if (modal.type === "selesaikan-retur") {
+    const rt = modal.retur;
+    const itemsRetur = modal.items || [];
+    return (
+      <ReturSupplierForm
+        mode="selesaikan"
+        retur={rt}
+        items={itemsRetur}
+        suppliers={suppliers}
+        master={master}
+        onClose={close}
+        saving={saving}
+        onSubmit={(d) =>
+          run(async () => {
+            const buktiBaru = d.fotoList?.length ? await unggahBuktiBanyak(d.fotoList, "retur-supplier") : [];
+            const buktiGabung = [...(Array.isArray(rt.bukti_urls) ? rt.bukti_urls : []), ...buktiBaru];
+            const entitas = session?.entitas || null;
+
+            let keuanganId = null;
+            let pesananPenggantiId = null;
+            let kodePesananPengganti = null;
+            if (d.penyelesaian === "uang_kembali") {
+              const kategori = await cariAtauBuatKategoriMaster(master, "kategori_masuk", "Retur Supplier");
+              const [rowKeu] = await sb("keuangan_transaksi", {
+                method: "POST",
+                body: JSON.stringify({
+                  tanggal: d.tanggal, tipe: "masuk", rekening: d.rekening, kategori, jumlah: d.nilai,
+                  keterangan: `Retur ke supplier ${rt.supplier} · ${rt.kode_retur}`,
+                  ...(buktiBaru.length ? { bukti_urls: buktiBaru, bukti_url: buktiBaru[0] } : {}),
+                }),
+              });
+              keuanganId = rowKeu?.id ?? null;
+            }
+
+            try {
+              // Ganti barang: langsung buatkan pesanan pengganti di Barang Dagang (jenis "Retur",
+              // tanpa nilai tagihan -> tidak ada pengeluaran di Keuangan). Begitu kedatangannya
+              // dikonfirmasi sampai "Selesai", retur ikut selesai otomatis (lihat Rusak.jsx).
+              if (d.penyelesaian === "ganti_barang") {
+                kodePesananPengganti = nextKode(pesananMasuk, "kode_pesanan", "PSN-");
+                const ringkasBarang = itemsRetur.map((r) => `${r.sku} ${r.qty}x`).join(", ");
+                const [pesananBaru] = await sb("pesanan_masuk", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    tanggal_pesan: d.tanggal,
+                    supplier: rt.supplier,
+                    jenis: "Retur",
+                    jumlah_pesan: 1,
+                    jumlah_diterima: 0,
+                    dibatalkan: false,
+                    catatan: `Pengganti retur ${rt.kode_retur}${ringkasBarang ? ` — ${ringkasBarang}` : ""}`,
+                    foto_bon_url: null,
+                    kode_pesanan: kodePesananPengganti,
+                    harga_kesepakatan: null,
+                    detail_model: [
+                      { nama: null, jumlah: 0, rusak: 0, alasan_rusak: null, harga: null, harga_total_pesan: 0, datang: false },
+                    ],
+                  }),
+                });
+                pesananPenggantiId = pesananBaru?.id ?? null;
+              }
+              await sb(`retur_supplier?id=eq.${rt.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({
+                  penyelesaian: d.penyelesaian,
+                  status: d.penyelesaian === "ganti_barang" ? "diproses" : "selesai",
+                  nilai: d.nilai, rekening: d.rekening || null, keuangan_id: keuanganId,
+                  tanggal_selesai: d.tanggal, bukti_urls: buktiGabung,
+                  ...(pesananPenggantiId ? { pesanan_pengganti_id: pesananPenggantiId } : {}),
+                }),
+              });
+              await sb(`barang_rusak?retur_id=eq.${rt.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ status_retur: "diretur" }),
+              });
+              if (d.penyelesaian === "potong_tagihan") {
+                await sb("supplier_kredit", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    tanggal: d.tanggal, supplier: rt.supplier, jumlah: d.nilai,
+                    retur_id: rt.id, keterangan: `Retur ${rt.kode_retur}`, entitas,
+                  }),
+                });
+              }
+            } catch (e) {
+              // Kembalikan ke tahap "diajukan" supaya tidak setengah jadi.
+              await sb(`supplier_kredit?retur_id=eq.${rt.id}`, { method: "DELETE" }).catch(() => {});
+              if (keuanganId) await sb(`keuangan_transaksi?id=eq.${keuanganId}`, { method: "DELETE" }).catch(() => {});
+              if (pesananPenggantiId) await sb(`pesanan_masuk?id=eq.${pesananPenggantiId}`, { method: "DELETE" }).catch(() => {});
+              await sb(`retur_supplier?id=eq.${rt.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({
+                  penyelesaian: null, status: "diajukan", nilai: 0, rekening: null, keuangan_id: null, tanggal_selesai: null, bukti_urls: rt.bukti_urls || [],
+                  ...(pesananPenggantiId ? { pesanan_pengganti_id: null } : {}),
+                }),
+              }).catch(() => {});
+              await sb(`barang_rusak?retur_id=eq.${rt.id}`, { method: "PATCH", body: JSON.stringify({ status_retur: "diajukan" }) }).catch(() => {});
+              throw e;
+            }
+            window.dispatchEvent(new Event("retur-berubah"));
+            if (kodePesananPengganti) return `Retur ${rt.kode_retur} dicatat — pesanan pengganti ${kodePesananPengganti} dibuat di Barang Dagang`;
+            return `Retur ${rt.kode_retur} diselesaikan`;
+          }, "Retur diselesaikan")
+        }
+      />
+    );
+  }
+
+  // Surat pengajuan retur ke supplier: unduh PDF, kirim lewat WhatsApp, atau salin teksnya.
+  if (modal.type === "surat-retur") {
+    const rt = modal.retur;
+    const ent = entitasSesi();
+    const sup = (suppliers || []).find((x) => x.nama === rt.supplier) || { nama: rt.supplier };
+    const dataSurat = {
+      namaUsaha: namaUsahaEntitas(master, ent),
+      alamat: alamatEntitas(master, ent),
+      telepon: teleponEntitas(master, ent),
+      retur: rt,
+      supplier: { nama: sup.nama, alamat: sup.alamat || "", telepon: sup.telepon || "" },
+      baris: (modal.items || []).map((b) => ({ sku: b.sku, model: b.model_supplier || "", qty: b.qty, bon: b.no_invoice || b.kode_bon || b.kode_pesanan || "", alasan: b.catatan || "" })),
+    };
+    return (
+      <SuratReturModal
+        data={dataSurat}
+        onClose={close}
+        showToast={showToast}
+      />
+    );
+  }
+
+  // Batalkan pengajuan (mis. supplier menolak) -> catatan reject kembali "Menunggu retur".
+  if (modal.type === "batal-retur") {
+    const rt = modal.retur;
+    return (
+      <ModalShell title="Batalkan Pengajuan Retur" onClose={close}>
+        <div className="flex items-start gap-3 bg-red-500/10 border border-red-500/30 text-red-300 text-sm px-4 py-3 rounded-lg mb-4">
+          <AlertTriangle size={16} className="flex-shrink-0 mt-0.5" />
+          <div>
+            Pengajuan <span className="font-mono">{rt.kode_retur}</span> ke {rt.supplier} dibatalkan. Catatan rejectnya kembali
+            ke status "Menunggu retur" dan bisa diajukan lagi.
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={close} disabled={saving} className="flex-1 py-2.5 rounded-lg text-xs font-medium border border-slate-800 text-slate-300 hover:border-slate-700 disabled:opacity-50">
+            Kembali
+          </button>
+          <button
+            disabled={saving}
+            onClick={() =>
+              run(async () => {
+                if (rt.status !== "diajukan") throw new Error("Hanya pengajuan yang belum ada hasilnya yang bisa dibatalkan");
+                await sb(`barang_rusak?retur_id=eq.${rt.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ status_retur: "menunggu", retur_id: null }),
+                });
+                await sb(`retur_supplier?id=eq.${rt.id}`, { method: "DELETE" });
+                window.dispatchEvent(new Event("retur-berubah"));
+              }, "Pengajuan retur dibatalkan")
+            }
+            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-xs font-semibold bg-red-500 hover:bg-red-400 text-white disabled:opacity-50"
+          >
+            <Trash2 size={14} /> Ya, Batalkan
+          </button>
+        </div>
+      </ModalShell>
+    );
+  }
+
+  // Batalkan HASIL dari supplier (retur "Diproses" / Ganti barang) -> kembali ke "Diajukan".
+  // Pesanan pengganti di Barang Dagang ikut dihapus, tapi HANYA kalau belum ada barang yang
+  // dikonfirmasi datang (status "Menunggu"); kalau sudah ada, tidak boleh dibatalkan dari sini.
+  if (modal.type === "batal-hasil-retur") {
+    const rt = modal.retur;
+    const pp = modal.pesanan || null;
+    return (
+      <ModalShell title="Batalkan Hasil Retur" onClose={close}>
+        <div className="flex items-start gap-3 bg-red-500/10 border border-red-500/30 text-red-300 text-sm px-4 py-3 rounded-lg mb-4">
+          <AlertTriangle size={16} className="flex-shrink-0 mt-0.5" />
+          <div>
+            Hasil retur <span className="font-mono">{rt.kode_retur}</span> ({rt.supplier}) dibatalkan dan kembali ke status
+            "Diajukan — menunggu hasil".
+            {pp ? (
+              <>
+                {" "}Pesanan pengganti <span className="font-mono">{pp.kode_pesanan}</span> di Barang Dagang ikut dihapus.
+              </>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={close} disabled={saving} className="flex-1 py-2.5 rounded-lg text-xs font-medium border border-slate-800 text-slate-300 hover:border-slate-700 disabled:opacity-50">
+            Kembali
+          </button>
+          <button
+            disabled={saving}
+            onClick={() =>
+              run(async () => {
+                if (rt.status !== "diproses") throw new Error("Hanya retur berstatus Diproses yang hasilnya bisa dibatalkan");
+                if (rt.pesanan_pengganti_id) {
+                  // Cek status TERBARU pesanan pengganti, bukan salinan di layar.
+                  const [pesananTerbaru] = await sb(`pesanan_masuk?id=eq.${rt.pesanan_pengganti_id}&select=*`);
+                  if (pesananTerbaru) {
+                    if (statusPesananMasuk(pesananTerbaru) !== "menunggu") {
+                      throw new Error(
+                        `Pesanan pengganti ${pesananTerbaru.kode_pesanan} sudah ada barang yang dikonfirmasi datang, jadi tidak bisa dibatalkan dari sini`
+                      );
+                    }
+                    await sb(`pesanan_masuk?id=eq.${pesananTerbaru.id}`, { method: "DELETE" });
+                  }
+                }
+                await sb(`retur_supplier?id=eq.${rt.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({
+                    penyelesaian: null, status: "diajukan", nilai: 0, rekening: null, keuangan_id: null, tanggal_selesai: null,
+                    ...(rt.pesanan_pengganti_id ? { pesanan_pengganti_id: null } : {}),
+                  }),
+                });
+                await sb(`barang_rusak?retur_id=eq.${rt.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ status_retur: "diajukan" }),
+                });
+                window.dispatchEvent(new Event("retur-berubah"));
+              }, "Hasil retur dibatalkan — kembali ke Diajukan")
+            }
+            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-xs font-semibold bg-red-500 hover:bg-red-400 text-white disabled:opacity-50"
+          >
+            <Trash2 size={14} /> Ya, Batalkan Hasil
+          </button>
+        </div>
+      </ModalShell>
+    );
+  }
+
+  // Ganti barang: barang pengganti sudah datang -> retur tuntas.
+  if (modal.type === "retur-tuntas") {
+    const rt = modal.retur;
+    return (
+      <ModalShell title="Tandai Retur Selesai" onClose={close}>
+        <div className="text-sm text-slate-300 mb-4">
+          Barang pengganti untuk retur <span className="font-mono">{rt.kode_retur}</span> ({rt.supplier}) sudah diterima?
+          Pastikan kedatangannya sudah dicatat di Barang Datang.
+        </div>
+        <div className="flex gap-2">
+          <button onClick={close} disabled={saving} className="flex-1 py-2.5 rounded-lg text-xs font-medium border border-slate-800 text-slate-300 hover:border-slate-700 disabled:opacity-50">
+            Belum
+          </button>
+          <button
+            disabled={saving}
+            onClick={() =>
+              run(async () => {
+                await sb(`retur_supplier?id=eq.${rt.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ status: "selesai", tanggal_selesai: new Date().toISOString().slice(0, 10) }),
+                });
+                window.dispatchEvent(new Event("retur-berubah"));
+              }, "Retur ditandai selesai")
+            }
+            className="flex-1 py-2.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-50"
+          >
+            Ya, Selesai
+          </button>
+        </div>
+      </ModalShell>
+    );
+  }
+
+  // Hapus retur yang sudah SELESAI. Efeknya dibalikkan: uang kembali -> transaksi Keuangan ikut dihapus;
+  // potong tagihan -> kredit supplier dicabut (ditolak kalau kreditnya sudah terpakai); ganti barang ->
+  // pesanan pengganti di Barang Dagang TIDAK disentuh (barangnya sudah datang & masuk stok).
+  // Catatan reject kembali "Menunggu retur" supaya bisa diajukan ulang.
+  if (modal.type === "hapus-retur") {
+    const rt = modal.retur;
+    return (
+      <ModalShell title="Hapus Retur Selesai" onClose={close}>
+        <div className="flex items-start gap-3 bg-red-500/10 border border-red-500/30 text-red-300 text-sm px-4 py-3 rounded-lg mb-4">
+          <AlertTriangle size={16} className="flex-shrink-0 mt-0.5" />
+          <div className="space-y-1.5">
+            <div>
+              Retur <span className="font-mono">{rt.kode_retur}</span> ({rt.supplier}) dihapus permanen. Catatan rejectnya kembali ke
+              "Menunggu retur".
+            </div>
+            {rt.penyelesaian === "uang_kembali" && <div>Transaksi uang kembali di Keuangan ikut dihapus.</div>}
+            {rt.penyelesaian === "potong_tagihan" && <div>Kredit supplier dari retur ini dicabut (ditolak kalau kreditnya sudah terpakai).</div>}
+            {rt.penyelesaian === "ganti_barang" && <div>Pesanan pengganti di Barang Dagang tidak ikut dihapus (barangnya sudah datang).</div>}
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={close} disabled={saving} className="flex-1 py-2.5 rounded-lg text-xs font-medium border border-slate-800 text-slate-300 hover:border-slate-700 disabled:opacity-50">
+            Batal
+          </button>
+          <button
+            disabled={saving}
+            onClick={() =>
+              run(async () => {
+                if (!bisa(session?.role, "retur.hapus")) throw new Error("Akun ini tidak punya izin menghapus retur");
+                if (rt.status !== "selesai") throw new Error("Hanya retur berstatus Selesai yang bisa dihapus dari sini");
+                if (rt.penyelesaian === "potong_tagihan") {
+                  const kreditRetur = await sbAll(`supplier_kredit?retur_id=eq.${rt.id}&select=jumlah`).catch(() => []);
+                  const nilaiKredit = (kreditRetur || []).reduce((s, k) => s + (Number(k.jumlah) || 0), 0);
+                  const saldo = await ambilSaldoKreditSupplier(rt.supplier);
+                  if (nilaiKredit > 0 && saldo < nilaiKredit) {
+                    throw new Error(
+                      `Kredit retur ini sudah terpakai di Pesan Barang (saldo ${rt.supplier} tinggal ${fmtRp(saldo)}, kredit retur ${fmtRp(nilaiKredit)}). Batalkan pemakaian kreditnya dulu.`
+                    );
+                  }
+                  await sb(`supplier_kredit?retur_id=eq.${rt.id}`, { method: "DELETE" });
+                }
+                if (rt.keuangan_id) await sb(`keuangan_transaksi?id=eq.${rt.keuangan_id}`, { method: "DELETE" });
+                await sb(`barang_rusak?retur_id=eq.${rt.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ status_retur: "menunggu", retur_id: null }),
+                });
+                await sb(`retur_supplier?id=eq.${rt.id}`, { method: "DELETE" });
+                window.dispatchEvent(new Event("retur-berubah"));
+              }, "Retur dihapus")
+            }
+            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-xs font-semibold bg-red-500 hover:bg-red-400 text-white disabled:opacity-50"
+          >
+            <Trash2 size={14} /> Ya, Hapus Retur
+          </button>
+        </div>
+      </ModalShell>
+    );
+  }
+
   if (modal.type === "hapus-barang-rusak") {
     const r = modal.item;
     return (

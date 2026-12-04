@@ -5,6 +5,7 @@ import { ModalShell, Field, Combobox, SearchableSelect, SearchableSelectOrNew, K
 import { fmtRp, calcHarga, sameProdukKecualiUkuran, saldoPerRekening, pelangganDenganWa, petaKasRekening, kasDariRekening, LABEL_KAS, KAS_KECIL, KAS_BANK, URUTAN_KAS, rekeningEntitasSesi, daftarTujuanPencairan, tujuanPencairanDefault } from "../lib/api";
 import { rakForSku } from "../pages/Rak";
 import { useDraftForm } from "../lib/draftForm";
+import { ambilSaldoKreditSupplier } from "../lib/kreditSupplier";
 import BannerDraf from "./BannerDraf";
 import { isSuperadminLike, bisa, KONFIRMASI_DATANG_META } from "../lib/constants";
 import { bacaFotoSku, pecahSegmenPertama, cariKodeDariTeks, decodeKodeHarga } from "../lib/ocrSku";
@@ -315,6 +316,34 @@ export function PesanBarangForm({ onClose, onSubmit, saving, initial = {}, suppl
   // File tidak ikut draf otomatis (tidak bisa disimpan di browser), jadi harus dilampirkan lagi kalau form ditutup.
   const [fotoList, setFotoList] = useState([]);
 
+  // Kredit retur supplier (dari retur "Potong tagihan / saldo"): saldo dimuat tiap nama supplier berganti,
+  // boleh dipakai memotong pembayaran pesanan ini. Tidak ikut draf (selalu mulai dari tidak dipakai).
+  const [kreditSaldo, setKreditSaldo] = useState(0);
+  const [pakaiKredit, setPakaiKredit] = useState(false);
+  const [kreditNominal, setKreditNominal] = useState("");
+  useEffect(() => {
+    const nama = supplier.trim();
+    setPakaiKredit(false);
+    setKreditNominal("");
+    if (!nama) {
+      setKreditSaldo(0);
+      return undefined;
+    }
+    let batal = false;
+    const t = setTimeout(() => {
+      ambilSaldoKreditSupplier(nama)
+        .then((v) => !batal && setKreditSaldo(v))
+        .catch(() => !batal && setKreditSaldo(0));
+    }, 400);
+    return () => {
+      batal = true;
+      clearTimeout(t);
+    };
+  }, [supplier]);
+  const kreditMaks = Math.min(kreditSaldo, Number(harga) || 0);
+  const kreditEfektif = pakaiKredit ? Math.min(Number(kreditNominal) || 0, kreditMaks) : 0;
+  const bayarTunai = (Number(harga) || 0) - kreditEfektif;
+
   const jenisFinal = jenis === "Lainnya" ? jenisLainnya.trim() : jenis;
   const valid = supplier.trim() && (jenis !== "Lainnya" || jenisLainnya.trim());
 
@@ -402,7 +431,47 @@ export function PesanBarangForm({ onClose, onSubmit, saving, initial = {}, suppl
         TOTAL nilai pembayaran (bukan harga per pcs) — rincian model &amp; harga per pcs diisi
         belakangan lewat "Konfirmasi Datang".
       </p>
-      {Number(harga) > 0 && <BuktiBayarInput files={fotoList} setFiles={setFotoList} />}
+      {kreditSaldo > 0 && (
+        <div className="mb-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2.5">
+          <div className="text-xs text-emerald-300">
+            Kredit retur {supplier.trim()} tersedia: <span className="font-semibold">{fmtRp(kreditSaldo)}</span>
+          </div>
+          {Number(harga) > 0 ? (
+            <>
+              <label className="flex items-center gap-2 mt-1.5 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pakaiKredit}
+                  onChange={(e) => {
+                    setPakaiKredit(e.target.checked);
+                    setKreditNominal(e.target.checked ? kreditMaks : "");
+                  }}
+                />
+                Pakai kredit retur untuk memotong pembayaran
+              </label>
+              {pakaiKredit && (
+                <div className="mt-2">
+                  <InputRupiah
+                    value={kreditNominal}
+                    onChange={(v) => setKreditNominal(v === "" ? "" : Math.min(Number(v), kreditMaks))}
+                    placeholder="Nominal kredit dipakai"
+                  />
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    Maksimal {fmtRp(kreditMaks)} (saldo kredit atau total harga, mana yang lebih kecil).
+                  </div>
+                  <div className="text-xs text-slate-200 mt-1">
+                    Bayar tunai: <span className="font-semibold">{fmtRp(bayarTunai)}</span>
+                    {kreditEfektif > 0 ? <span className="text-slate-500"> (dari total {fmtRp(Number(harga))})</span> : null}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-[11px] text-slate-400 mt-1">Isi Total Harga di atas kalau ingin memakai kredit ini.</div>
+          )}
+        </div>
+      )}
+      {bayarTunai > 0 && <BuktiBayarInput files={fotoList} setFiles={setFotoList} />}
       <Field label="Catatan (opsional)">
         <input
           className={inputClass}
@@ -421,8 +490,9 @@ export function PesanBarangForm({ onClose, onSubmit, saving, initial = {}, suppl
             supplier: supplier.trim(),
             jenis: jenisFinal || null,
             bonList: [{ totalHarga: Number(harga) || 0, catatan: catatan.trim() || null }],
-            // Bukti hanya dikirim kalau ada nominal (Total Harga > 0) — kalau nominal dikosongkan lagi, bukti tidak ikut.
-            fotoList: Number(harga) > 0 ? fotoList : [],
+            // Bukti hanya dikirim kalau ada uang yang dibayar (Total Harga dikurangi kredit retur > 0).
+            fotoList: bayarTunai > 0 ? fotoList : [],
+            kreditPakai: kreditEfektif,
           });
           if (ok === true) draf.hapus();
         }}

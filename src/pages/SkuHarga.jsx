@@ -41,7 +41,7 @@ export default function SkuHarga({
       </div>
     );
   }
-  if (sub === "reject") return <Rusak barangRusak={barangRusak} pesananMasuk={pesananMasuk} setModal={setModal} />;
+  if (sub === "reject") return <Rusak barangRusak={barangRusak} pesananMasuk={pesananMasuk} items={items} skuMaster={skuMaster} setModal={setModal} session={session} />;
   return (
     <TigaMaster
       skuMaster={skuMaster}
