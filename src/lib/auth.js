@@ -1,4 +1,5 @@
 import { sb, SUPABASE_URL, SUPABASE_ANON_KEY } from "./api";
+import { verifikasiLoginOffline } from "./loginOffline";
 
 const SESSION_KEY = "selma_session";
 
@@ -63,22 +64,33 @@ export async function sha256Hex(text) {
     .join("");
 }
 
-export async function login(username, password, { ingat = false, ingatMs = INGAT_MS } = {}) {
+// timeoutMs (opsional): batalkan permintaan login kalau server tidak menjawab dalam waktu itu. Dipakai aplikasi kasir
+// supaya login offline bisa jalan cepat saat server mati; tanpa nilai ini perilakunya sama seperti semula.
+export async function login(username, password, { ingat = false, ingatMs = INGAT_MS, timeoutMs = 0 } = {}) {
   const uname = (username || "").trim();
   if (!uname || !password) throw new Error("Username dan password wajib diisi");
 
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/verify-login`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-    },
-    body: JSON.stringify({ username: uname, password, ingat: !!ingat }), // ingat = minta token sesi 7 hari
-  });
+  const ctl = timeoutMs ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/verify-login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      },
+      body: JSON.stringify({ username: uname, password, ingat: !!ingat }), // ingat = minta token sesi 7 hari
+      ...(ctl ? { signal: ctl.signal } : {}),
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   const user = await res.json().catch(() => null);
   if (!res.ok || !user) {
     const e = new Error(user?.error || "Gagal login");
+    e.status = res.status; // dipakai login offline kasir: 5xx (server/tunnel mati) beda dengan 4xx (ditolak server)
     // 429 dari server = akun dikunci sementara; bawa sisa detiknya supaya halaman login bisa menampilkan timer.
     if (res.status === 429 && user?.retry_detik) e.retryDetik = Number(user.retry_detik);
     throw e;
@@ -105,6 +117,24 @@ export async function login(username, password, { ingat = false, ingatMs = INGAT
     }
   } else {
     hapusIngat(); // login tanpa dicentang = tidak ada salinan lama yang tersisa
+  }
+  return session;
+}
+
+// Login TANPA server, khusus aplikasi kasir: mencocokkan password dengan verifier yang disimpan saat login online
+// terakhir (lib/loginOffline.js). Sesi yang dihasilkan bertanda `offline: true` dan tidak membawa token/JWT.
+export async function loginOffline(username, password, { ingatMs = 0 } = {}) {
+  const dasar = await verifikasiLoginOffline(username, password);
+  const session = { ...dasar, token: null, jwtUser: null, loginAt: new Date().toISOString() };
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  if (ingatMs) {
+    try {
+      // Salinan "tetap masuk" tidak boleh melewati batas 7 hari login offline.
+      const exp = Math.min(Date.now() + ingatMs, dasar.offlineBatas || Date.now() + ingatMs);
+      localStorage.setItem(INGAT_KEY, JSON.stringify({ session, exp }));
+    } catch {
+      /* penyimpanan penuh/diblokir: sesi tab tetap jalan */
+    }
   }
   return session;
 }

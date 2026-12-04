@@ -25,6 +25,7 @@ import {
   hapusCacheEnt,
   jumlahBelumTerkirim,
   kirimAntrian,
+  useStatusKasir,
 } from "./kasirOffline";
 import { ChipKoneksi, BannerOffline, PanelAntrian } from "./StatusOffline";
 import { useJudulTab } from "../../lib/judulTab";
@@ -51,6 +52,7 @@ import { useJudulTab } from "../../lib/judulTab";
 export default function KasirApp() {
   // pulihkanSesiIngat: kalau akun tadi login dengan "Tetap masuk 12 jam", sesinya dipulihkan saat aplikasi dibuka lagi.
   const [session, setSession] = useState(() => pulihkanSesiIngat());
+  const koneksi = useStatusKasir(); // dipakai pita "login offline" di bawah header
   useJudulTab(session, "Kasir"); // judul tab = nama akun yang login
   const [riwayatBuka, setRiwayatBuka] = useState(false);
   const [barangBuka, setBarangBuka] = useState(false);
@@ -237,6 +239,7 @@ export default function KasirApp() {
         tampilIngat
         ingatJam={12}
         ingatAwal
+        izinkanOffline
         onLogin={(hasil) => {
           // Akun karyawan absen (bukan app_users) tidak punya akses kasir.
           if (hasil.type !== "admin") {
@@ -455,6 +458,17 @@ export default function KasirApp() {
         </div>
       )}
 
+      {session.offline && (
+        <div className="flex items-start gap-2 bg-amber-500/10 border-b border-amber-500/30 text-amber-200 text-xs px-3 py-2">
+          <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
+          <span>
+            Masuk tanpa internet (login offline).{" "}
+            {koneksi.offline
+              ? "Penjualan tetap jalan dan terkirim otomatis saat internet kembali. Buka/tutup shift, void, dan retur butuh internet."
+              : "Internet sudah tersambung — tekan Keluar lalu masuk lagi untuk memperbarui sesi. Transaksi di antrian tetap aman."}
+          </span>
+        </div>
+      )}
       <BannerOffline onBuka={() => setAntrianBuka(true)} />
       {hanyaKeranjang ? (
         <LayarKasir key={modeMasterSekarang ? "m" : "t"} session={sesiKasir} versiData={versiData} pilihMaster={pilihMaster} hanyaKeranjang />

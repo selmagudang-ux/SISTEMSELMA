@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Warehouse, Loader2, AlertCircle, Download } from "lucide-react";
 import { unifiedLogin } from "../lib/unifiedLogin";
+import { loginOffline } from "../lib/auth";
+import { simpanLoginOffline, hapusLoginOffline, galatJaringanLogin } from "../lib/loginOffline";
 import ThemeToggle from "../components/ThemeToggle";
 import { URL_UNDUH_APP_ANDROID, perluTawarkanAppAndroid } from "../lib/unduhAndroid";
 
@@ -9,7 +11,9 @@ import { URL_UNDUH_APP_ANDROID, perluTawarkanAppAndroid } from "../lib/unduhAndr
 // dimasukkan (lihat lib/unifiedLogin.js), jadi link yang dibagikan sama
 // persis untuk siapa saja.
 // ingatJam: lama sesi "tetap masuk" (jam); kosong = 7 hari (versi HP /m). ingatAwal: kotaknya langsung tercentang.
-export default function Login({ onLogin, tampilIngat = false, ingatJam = 0, ingatAwal = false }) {
+// izinkanOffline: khusus aplikasi kasir — kalau server tidak terjangkau, login dicocokkan dengan data yang disimpan
+// di perangkat saat login online terakhir (lib/loginOffline.js). Hanya aktif kalau "Tetap masuk" dicentang waktu itu.
+export default function Login({ onLogin, tampilIngat = false, ingatJam = 0, ingatAwal = false, izinkanOffline = false }) {
   // Pengaman fokus: di aplikasi desktop (Electron) jendela kadang kehilangan fokus keyboard setelah logout /
   // dialog sistem, sehingga kolom tidak bisa diketik. Minta fokus jendela lagi lalu fokuskan kolom username.
   const refUsername = useRef(null);
@@ -62,10 +66,30 @@ export default function Login({ onLogin, tampilIngat = false, ingatJam = 0, inga
     if (!username.trim() || !password || loading || sisa > 0) return;
     setLoading(true);
     setError("");
+    const ingatMs = ingatJam ? ingatJam * 60 * 60 * 1000 : undefined;
     try {
-      const result = await unifiedLogin(username, password, { ingat: tampilIngat && ingat, ingatMs: ingatJam ? ingatJam * 60 * 60 * 1000 : undefined });
+      const result = await unifiedLogin(username, password, { ingat: tampilIngat && ingat, ingatMs, timeoutMs: izinkanOffline ? 10000 : 0 });
+      if (izinkanOffline) {
+        // Login online berhasil: segarkan (atau hapus, kalau "Tetap masuk" tidak dicentang) data login offline akun ini.
+        if (tampilIngat && ingat && result.type === "admin") await simpanLoginOffline(username, password, result.session);
+        else hapusLoginOffline(username);
+      }
       onLogin(result);
     } catch (err) {
+      if (izinkanOffline && galatJaringanLogin(err)) {
+        // Server tidak terjangkau -> coba login offline dengan data yang tersimpan di perangkat ini.
+        try {
+          const session = await loginOffline(username, password, { ingatMs: tampilIngat && ingat ? ingatMs : 0 });
+          onLogin({ type: "admin", session });
+        } catch (errOff) {
+          setError(errOff.message || "Gagal login offline");
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+      // Server menjawab dan menolak (mis. password salah/akun diubah): data login offline akun ini tidak boleh dipakai lagi.
+      if (izinkanOffline && !err.retryDetik) hapusLoginOffline(username);
       setError(err.message || "Gagal login");
       if (err.retryDetik) setKunciSampai(Date.now() + err.retryDetik * 1000);
     } finally {
@@ -131,7 +155,7 @@ export default function Login({ onLogin, tampilIngat = false, ingatJam = 0, inga
                 <span className="block text-sm text-slate-200">{ingatJam ? `Tetap masuk ${ingatJam} jam` : "Ingat saya di HP ini"}</span>
                 <span className="block text-[11px] text-slate-500 leading-snug mt-0.5">
                   {ingatJam
-                    ? `Aplikasi ditutup lalu dibuka lagi tidak perlu login ulang, selama belum lewat ${ingatJam} jam atau belum menekan Keluar. Jangan dicentang di perangkat bersama.`
+                    ? `Aplikasi ditutup lalu dibuka lagi tidak perlu login ulang, selama belum lewat ${ingatJam} jam atau belum menekan Keluar.${izinkanOffline ? " Login juga tetap bisa tanpa internet sampai 7 hari sejak login online terakhir di perangkat ini." : ""} Jangan dicentang di perangkat bersama.`
                     : "Sesi disimpan 7 hari, jadi notifikasi langsung membuka halaman tanpa login. Cocok untuk HP pribadi Pemilik."}
                 </span>
               </span>
