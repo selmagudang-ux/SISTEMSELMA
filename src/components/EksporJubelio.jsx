@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FileDown, Loader2, AlertCircle, Check, Search } from "lucide-react";
 import { ModalShell } from "./ui";
-import { sbAll, entitasSesi, detailModelPesanan } from "../lib/api";
+import { sb, sbAll, entitasSesi, detailModelPesanan } from "../lib/api";
+import { sbTulis } from "../lib/marketplaceImport";
 import { fotoUntukSku } from "../lib/PdfKatalog";
 import KATEGORI_JUBELIO from "../lib/jubelioKategori.json";
 import {
@@ -13,8 +14,11 @@ import {
 // lalu Anda mengunggahnya di Jubelio dengan URUTAN: (1) Produk, (2) Pembelian.
 // BARANG YANG DIEKSPOR DIPILIH SENDIRI: tiap tab menampilkan daftar dengan kotak centang; hanya yang dicentang
 // yang masuk ke file Excel. Tidak ada yang diekspor otomatis.
-// Pengaturan (pemetaan kategori, lokasi, dst) dan penanda "sudah diekspor" disimpan di localStorage perangkat ini
-// saja (per perusahaan) — penanda hanya jadi label di daftar & bisa dipakai untuk menyembunyikan yang sudah pernah diekspor.
+// Pengaturan (pemetaan kategori, lokasi, dst) dan penanda "sudah diekspor" disimpan di DATABASE (per perusahaan/entitas,
+// dipakai bersama semua perangkat & akun) — tabel jubelio_pengaturan & jubelio_diekspor (sql/jubelio_pengaturan.sql).
+// localStorage hanya jadi salinan cadangan: dipakai saat tabel belum ada / akun read-only / koneksi gagal, dan data lama di
+// browser otomatis dinaikkan ke database sekali. Penanda hanya jadi label di daftar & bisa dipakai untuk menyembunyikan
+// yang sudah pernah diekspor.
 // =========================================================
 
 const KUNCI = () => `selma_jubelio_${entitasSesi() || "x"}`;
@@ -33,6 +37,14 @@ const simpan = (s) => {
     /* penyimpanan penuh/diblokir: ekspor tetap jalan, hanya penanda yang tidak tersimpan */
   }
 };
+const ENT = () => entitasSesi() || "x";
+const enc = encodeURIComponent;
+const potong = (arr, n) => {
+  const out = [];
+  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
+  return out;
+};
+const CFG_JSON = (c) => JSON.stringify({ ...c, peta: Object.fromEntries(Object.entries(c.peta || {}).filter(([, v]) => v)) });
 const hariIni = () => new Date().toISOString().slice(0, 10);
 const bulanLalu = () => {
   const d = new Date();
@@ -91,6 +103,111 @@ export default function EksporJubelio({ skuMaster, items, master, onClose }) {
     simpan(st);
   }, [st]);
 
+  // ---------------- Sinkron ke database ----------------
+  const [dbStatus, setDbStatus] = useState({ tahap: "memuat", pesan: "" }); // memuat | ok | gagal
+  const cfgTerakhir = useRef(""); // isi cfg yang sudah sama dengan di database (supaya tidak menulis ulang)
+  const stRef = useRef(st);
+  stRef.current = st;
+
+  // Naikkan penanda ke database (abaikan yang sudah ada). Gagal tidak mengganggu ekspor: tetap tersimpan lokal.
+  const kirimPenanda = async (jenis, kunciList) => {
+    if (!kunciList.length) return;
+    const ent = ENT();
+    for (const bagian of potong(kunciList, 500)) {
+      await sbTulis("jubelio_diekspor?on_conflict=entitas,jenis,kunci", {
+        method: "POST",
+        prefer: "resolution=ignore-duplicates,return=minimal",
+        body: JSON.stringify(bagian.map((k) => ({ entitas: ent, jenis, kunci: String(k) }))),
+      });
+    }
+  };
+  const tandai = (jenis, daftar) => {
+    const kolom = jenis === "sku" ? "sku" : "item";
+    setSt((s) => ({ ...s, [kolom]: [...new Set([...s[kolom], ...daftar])] }));
+    kirimPenanda(jenis, daftar).catch((e) =>
+      setDbStatus({ tahap: "gagal", pesan: `Penanda ekspor belum tersimpan di database (${e.message || "gagal"}); tersimpan di browser ini.` })
+    );
+  };
+
+  useEffect(() => {
+    let batal = false;
+    (async () => {
+      const ent = ENT();
+      try {
+        const [rowCfg, rowSku, rowItem] = await Promise.all([
+          sb(`jubelio_pengaturan?select=cfg&entitas=eq.${enc(ent)}&limit=1`),
+          sbAll(`jubelio_diekspor?select=kunci&entitas=eq.${enc(ent)}&jenis=eq.sku`),
+          sbAll(`jubelio_diekspor?select=kunci&entitas=eq.${enc(ent)}&jenis=eq.item`),
+        ]);
+        if (batal) return;
+        const lokal = stRef.current;
+        const cfgDb = rowCfg?.[0]?.cfg;
+        const skuDb = new Set((rowSku || []).map((r) => String(r.kunci)));
+        const itemDb = new Set((rowItem || []).map((r) => String(r.kunci)));
+
+        if (cfgDb && typeof cfgDb === "object") {
+          const cfgBaru = { ...CONFIG_BAWAAN, ...cfgDb, peta: { ...(cfgDb.peta || {}) } };
+          cfgTerakhir.current = CFG_JSON(cfgBaru);
+          setSt((s) => ({
+            cfg: cfgBaru,
+            sku: [...new Set([...s.sku, ...skuDb])],
+            item: [...new Set([...s.item.map(String), ...itemDb])],
+          }));
+        } else {
+          // Belum ada di database: naikkan pengaturan dari browser ini (kalau sudah pernah diisi) supaya tidak hilang.
+          setSt((s) => ({ ...s, sku: [...new Set([...s.sku, ...skuDb])], item: [...new Set([...s.item.map(String), ...itemDb])] }));
+          if (CFG_JSON(lokal.cfg) !== CFG_JSON({ ...CONFIG_BAWAAN, peta: {} })) {
+            await sbTulis("jubelio_pengaturan?on_conflict=entitas", {
+              method: "POST",
+              prefer: "resolution=merge-duplicates,return=minimal",
+              body: JSON.stringify({ entitas: ent, cfg: JSON.parse(CFG_JSON(lokal.cfg)), diubah_pada: new Date().toISOString() }),
+            }).catch(() => {});
+          }
+          cfgTerakhir.current = CFG_JSON(lokal.cfg);
+        }
+        // Penanda yang baru ada di browser ini -> naikkan ke database.
+        const sku0 = lokal.sku.filter((k) => !skuDb.has(String(k)));
+        const item0 = lokal.item.filter((k) => !itemDb.has(String(k)));
+        if (sku0.length) await kirimPenanda("sku", sku0).catch(() => {});
+        if (item0.length) await kirimPenanda("item", item0).catch(() => {});
+        if (!batal) setDbStatus({ tahap: "ok", pesan: "" });
+      } catch (e) {
+        if (!batal) {
+          setDbStatus({
+            tahap: "gagal",
+            pesan: /does not exist|schema cache|relation|PGRST20/i.test(e?.message || "")
+              ? "Tabel database untuk pengaturan Jubelio belum ada — jalankan sql/jubelio_pengaturan.sql. Sementara tersimpan di browser ini saja."
+              : `Pengaturan Jubelio belum bisa dimuat dari database (${e?.message || "gagal"}); memakai salinan di browser ini.`,
+          });
+        }
+      }
+    })();
+    return () => {
+      batal = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Simpan pengaturan ke database (ditunda 0,8 detik setelah perubahan terakhir).
+  useEffect(() => {
+    if (dbStatus.tahap !== "ok") return undefined;
+    const j = CFG_JSON(st.cfg);
+    if (j === cfgTerakhir.current) return undefined;
+    const t = setTimeout(async () => {
+      try {
+        await sbTulis("jubelio_pengaturan?on_conflict=entitas", {
+          method: "POST",
+          prefer: "resolution=merge-duplicates,return=minimal",
+          body: JSON.stringify({ entitas: ENT(), cfg: JSON.parse(j), diubah_pada: new Date().toISOString() }),
+        });
+        cfgTerakhir.current = j;
+      } catch (e) {
+        setDbStatus({ tahap: "gagal", pesan: `Pengaturan belum tersimpan di database (${e?.message || "gagal"}); tersimpan di browser ini.` });
+      }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [st.cfg, dbStatus.tahap]);
+
   useEffect(() => {
     let batal = false;
     (async () => {
@@ -135,7 +252,7 @@ export default function EksporJubelio({ skuMaster, items, master, onClose }) {
   const labelSub = (kode) => lbl("subkategori", kode);
 
   const sudahSku = useMemo(() => new Set(st.sku), [st.sku]);
-  const sudahItem = useMemo(() => new Set(st.item), [st.item]);
+  const sudahItem = useMemo(() => new Set(st.item.map(String)), [st.item]);
 
   const toggle = (setter, key) =>
     setter((prev) => {
@@ -215,7 +332,7 @@ export default function EksporJubelio({ skuMaster, items, master, onClose }) {
         const t = String(i.tanggal || "").slice(0, 10);
         if (dari && t < dari) return false;
         if (sampai && t > sampai) return false;
-        if (sembunyiSudah && sudahItem.has(i.id)) return false;
+        if (sembunyiSudah && sudahItem.has(String(i.id))) return false;
         if (!q) return true;
         const teks = `${i.sku} ${i.kode_pesanan || ""} ${supplierPerKode.get(i.kode_pesanan) || ""}`.toLowerCase();
         return teks.includes(q);
@@ -231,7 +348,7 @@ export default function EksporJubelio({ skuMaster, items, master, onClose }) {
       key: i.id,
       utama: i.sku,
       sub: `${String(i.tanggal || "").slice(0, 10)} · qty ${qty}${i.jumlah_rusak ? ` (rusak ${i.jumlah_rusak})` : ""} · harga ${hargaItem || "KOSONG"} · ${i.kode_pesanan || "tanpa kode pesanan"} · ${sup || `pemasok: ${st.cfg.pemasok || "—"} (bawaan)`}`,
-      badge: sudahItem.has(i.id) ? "sudah diekspor" : null,
+      badge: sudahItem.has(String(i.id)) ? "sudah diekspor" : null,
       peringatan: qty <= 0 || !hargaItem,
     };
   });
@@ -422,10 +539,10 @@ export default function EksporJubelio({ skuMaster, items, master, onClose }) {
         setTimeout(() => unduhCsv(`jubelio-1-produk-${hariIni()}-${aman}.csv`, KOLOM_PRODUK, keCsv(r.rows)), n * 500);
         n += 1;
       }
-      setSt((s) => ({ ...s, sku: [...new Set([...s.sku, ...kodeOk])] }));
+      tandai("sku", kodeOk);
     } else {
       unduhCsv(`jubelio-1-produk-${hariIni()}.csv`, KOLOM_PRODUK, keCsv(produk.rows));
-      setSt((s) => ({ ...s, sku: [...new Set([...s.sku, ...produk.rows.map((r) => r.item_code)])] }));
+      tandai("sku", produk.rows.map((r) => r.item_code));
     }
     setPilihSku(new Set());
   };
@@ -449,10 +566,10 @@ export default function EksporJubelio({ skuMaster, items, master, onClose }) {
         setTimeout(() => unduhCsv(`jubelio-2-pembelian-${hariIni()}-${aman}.csv`, KOLOM_PEMBELIAN, keCsv(r.rows)), n * 500);
         n += 1;
       }
-      setSt((s) => ({ ...s, item: [...new Set([...s.item, ...idsOk])] }));
+      tandai("item", idsOk);
     } else {
       unduhCsv(`jubelio-2-pembelian-${hariIni()}.csv`, KOLOM_PEMBELIAN, keCsv(pembelian.rows));
-      setSt((s) => ({ ...s, item: [...new Set([...s.item, ...pembelian.itemIds])] }));
+      tandai("item", pembelian.itemIds);
     }
     setPilihItem(new Set());
   };
@@ -480,6 +597,11 @@ export default function EksporJubelio({ skuMaster, items, master, onClose }) {
           {kolomTab("pembelian", `2. Pembelian${pilihItem.size ? ` (${pilihItem.size})` : ""}`)}
           {kolomTab("atur", `Pengaturan${sudahPetaSemua ? "" : " ⚠"}`)}
         </div>
+        {dbStatus.tahap === "gagal" && (
+          <div className="flex gap-2 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5">
+            <AlertCircle size={14} className="shrink-0 mt-0.5" /> {dbStatus.pesan}
+          </div>
+        )}
         {error && (
           <div className="flex gap-2 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5">
             <AlertCircle size={14} className="shrink-0 mt-0.5" /> {error}
@@ -488,6 +610,13 @@ export default function EksporJubelio({ skuMaster, items, master, onClose }) {
 
         {tab === "atur" && (
           <div className="space-y-4">
+            <p className="text-[11px] text-slate-500">
+              {dbStatus.tahap === "ok"
+                ? "Pengaturan & pemetaan ini tersimpan di database dan dipakai bersama oleh semua perangkat/akun perusahaan ini."
+                : dbStatus.tahap === "memuat"
+                  ? "Memuat pengaturan dari database…"
+                  : "Sementara tersimpan di browser ini saja."}
+            </p>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-xs text-slate-400 space-y-1">Nama lokasi gudang di Jubelio
                 <input className={input} value={st.cfg.lokasi} onChange={(e) => setCfg({ lokasi: e.target.value })} />
