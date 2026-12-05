@@ -14,6 +14,7 @@ import PindahKeToko from "./kasir/PindahKeToko";
 import RiwayatPemindahan from "./kasir/RiwayatPemindahan";
 import { PanelMutasiMaster, ChipMutasiSku, useMutasiMaster } from "./kasir/PemberitahuanMutasi";
 import ImporSkuMaster from "../components/ImporSkuMaster";
+import EksporJubelio from "../components/EksporJubelio";
 import { FormSetMaster, FormIndukMaster, FormHapusSkuTerpilih } from "./FormSetMaster";
 import { olahSetMaster, adalahSet, adalahInduk, adalahKelompok } from "../lib/setMaster";
 
@@ -549,6 +550,7 @@ function AturanMpPanel({ isSuperadmin, master, kodePT, barisTersimpan, sigTersim
 
 function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, setModal, session, reload, showToast, settings, versiMutasi = 0 }) {
   const [imporSku, setImporSku] = useState(false);
+  const [eksporJubelio, setEksporJubelio] = useState(false);
   // Set = paket dijual (stok & HPP dari isi); SKU Induk = pengelompokan saja (tanpa harga, stok = jumlah stok isi). Lihat lib/setMaster.js.
   const skuMaster = useMemo(() => olahSetMaster(skuMasterAsli), [skuMasterAsli]);
   const [formSet, setFormSet] = useState(null); // { jenis: "set" | "induk", item } — item null = baru
@@ -928,6 +930,7 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
                       disabled={selected.size === 0 && filtered.length === 0}
                       onClick={() => { setMenuHeader(null); handleDownloadFoto(); }}
                     />
+                    <ItemMenuSku ikon={FileDown} label="Ekspor ke Jubelio (Excel)" onClick={() => { setMenuHeader(null); setEksporJubelio(true); }} />
                     <ItemMenuSku ikon={FileDown} label="Download PDF Katalog" disabled={filtered.length === 0} onClick={() => { setMenuHeader(null); handleDownloadPdf(); }} />
                   </div>
                 </>
@@ -936,6 +939,9 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
           </div>
         }
       />
+      {eksporJubelio && (
+        <EksporJubelio skuMaster={skuMaster} items={items} master={master} onClose={() => setEksporJubelio(false)} />
+      )}
       {imporSku && bolehKelola && (
         <ImporSkuMaster
           skuMaster={skuMaster}
