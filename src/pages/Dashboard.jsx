@@ -46,6 +46,7 @@ import {
   ENTITAS_DEFAULT,
   kodeHoldingPasti, namaUsahaEntitas, namaStoreEntitas,
 } from "../lib/api";
+import { totalBarangPesanan } from "../lib/ongkirGrosir";
 import { useHppPenjualan } from "../lib/hppPenjualan";
 import { usePemakaianHabisPakai } from "../lib/persediaanHabisPakai";
 import { rekapHarianAbsensi, rekapMingguanAbsensi, rekapBulananAbsensi, NAMA_HARI } from "../lib/absensi";
@@ -2704,7 +2705,7 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
       const entri = map.get(key) || { id: key, nama: namaPelanggan(p.pelanggan_id), jumlahPesanan: 0, omset: 0, sisaHutang: 0, pesanan: [] };
       entri.pesanan.push(p);
       entri.jumlahPesanan += 1;
-      entri.omset += Number(p.total) || 0;
+      entri.omset += totalBarangPesanan(p); // omset = barang saja, ongkir tidak ikut
       entri.sisaHutang += sisaHutangPesanan(p, pembayaranGrosir);
       map.set(key, entri);
     }

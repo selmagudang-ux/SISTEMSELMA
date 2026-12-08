@@ -121,6 +121,14 @@ export const REKENING_PEMBAYARAN_SUPPLIER = "BCA a/n Sandi Purwoto";
 // (modal "toggle-konfirmasi-datang").
 export const REKENING_ONGKIR_BARANG_DATANG = "Petty Cash";
 
+// Ongkir pesanan GROSIR (form Buat/Edit Pesanan Grosir, pages/Grosir.jsx) —
+// pola sama dengan ongkir barang datang di atas: otomatis dicatat sebagai
+// Pengeluaran di Keuangan, kategori TETAP KATEGORI_ONGKIR_GROSIR, sumber dana
+// REKENING_ONGKIR_GROSIR (Petty Cash) kecuali diganti di Keuangan > Pengaturan >
+// Penggunaan Rekening (peran "ongkir_grosir"). Lihat lib/ongkirGrosir.js.
+export const KATEGORI_ONGKIR_GROSIR = "Ongkir Grosir";
+export const REKENING_ONGKIR_GROSIR = "Petty Cash";
+
 // Rekening penampung Toko Offline (pages/TokoOffline.jsx) SELALU tetap
 // (tidak bisa dipilih manual) — sama pola dengan REKENING_PEMBAYARAN_SUPPLIER
 // / REKENING_ONGKIR_BARANG_DATANG di atas:
@@ -140,6 +148,7 @@ export const KODE_REKENING_TOKO_OFFLINE_CASHLESS = "BCA2";
 export const PERAN_REKENING = [
   { key: "pembayaran_supplier", label: "Pembayaran supplier", desc: "Sumber dana saat Buat Pesan Barang disimpan", labelDefault: REKENING_PEMBAYARAN_SUPPLIER },
   { key: "ongkir_barang_datang", label: "Ongkir barang datang", desc: "Sumber dana ongkir saat Tandai Status Kedatangan", labelDefault: REKENING_ONGKIR_BARANG_DATANG },
+  { key: "ongkir_grosir", label: "Ongkir pesanan grosir", desc: "Sumber dana ongkir saat Buat/Edit Pesanan Grosir", labelDefault: REKENING_ONGKIR_GROSIR },
   { key: "toko_offline_cash", label: "Toko Offline - Cash", desc: "Rekening penampung penjualan tunai", labelDefault: REKENING_TOKO_OFFLINE_CASH },
   { key: "toko_offline_cashless", label: "Toko Offline - Cashless", desc: "Rekening penampung Transfer / QRIS", labelDefault: REKENING_TOKO_OFFLINE_CASHLESS },
   // Sumber dana tetap saat Pusat mengirim uang ke perusahaan lain (Antar Entitas: Pemberian Modal / Pinjaman).

@@ -13,6 +13,7 @@ import {
 import { rencanaKurangiRak, simpanItemPesananGrosir } from "./Rak";
 import { hppGrosir, simpanHppManual, hapusHppManual } from "../lib/hppPenjualan";
 import { useDraftForm } from "../lib/draftForm";
+import { sinkronCatatanOngkirGrosir, ongkirPesanan } from "../lib/ongkirGrosir";
 import { unggahBuktiBanyak } from "./AlurKas";
 import BannerDraf from "../components/BannerDraf";
 
@@ -1302,6 +1303,10 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
   const [fotoBukti, setFotoBukti] = useState([]);
   const [rekening, setRekening] = useState("");
   const [catatan, setCatatan] = useState("");
+  // Ongkir: kosong = tidak ada ongkir (mis. pelanggan bayar langsung ke ekspedisi).
+  // "tagih" = ditagihkan ke pelanggan (masuk total tagihan), "toko" = ditanggung toko.
+  const [ongkir, setOngkir] = useState("");
+  const [ongkirTagih, setOngkirTagih] = useState("tagih");
   const [rows, setRows] = useState([]);
   const [saving, setSaving] = useState(false);
 
@@ -1309,7 +1314,7 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
   const adaIsi = rows.length > 0 || !!(pelangganId || pelangganNamaBaru.trim() || pelangganWaBaru.trim() || catatan.trim());
   const draf = useDraftForm(
     "pesanan-grosir",
-    { pelangganId, pelangganNamaBaru, pelangganWaBaru, pelangganAlamatBaru, pelangganKotaBaru, pelangganKategoriBaru, caraSimpan, metodeBayar, rekening, catatan, rows },
+    { pelangganId, pelangganNamaBaru, pelangganWaBaru, pelangganAlamatBaru, pelangganKotaBaru, pelangganKategoriBaru, caraSimpan, metodeBayar, rekening, catatan, ongkir, ongkirTagih, rows },
     adaIsi,
     (d) => {
       setPelangganId(d.pelangganId || "");
@@ -1322,6 +1327,8 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
       setMetodeBayar(d.metodeBayar || "Cash");
       setRekening(d.rekening || "");
       setCatatan(d.catatan || "");
+      setOngkir(d.ongkir || "");
+      setOngkirTagih(d.ongkirTagih === "toko" ? "toko" : "tagih");
       setRows(Array.isArray(d.rows) ? d.rows : []);
     }
   );
@@ -1398,7 +1405,11 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
       .filter((r) => r.sumber_produk === "sku" && r.sku === skuKey && r._key !== kecualiKey)
       .reduce((a, r) => a + (Number(r.qty) || 0), 0);
 
-  const total = rows.reduce((a, r) => a + (Number(r.qty) || 0) * (Number(r.harga) || 0), 0);
+  const subtotalBarang = rows.reduce((a, r) => a + (Number(r.qty) || 0) * (Number(r.harga) || 0), 0);
+  const ongkirNum = Number(ongkir) || 0;
+  const ongkirDitagihkan = ongkirNum > 0 && ongkirTagih === "tagih";
+  // Total tagihan = barang + ongkir kalau ditagihkan ke pelanggan.
+  const total = subtotalBarang + (ongkirDitagihkan ? ongkirNum : 0);
 
   const rowError = (r) => {
     if (r.sumber_produk === "sku") {
@@ -1439,6 +1450,8 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
     setFotoBukti([]);
     setRekening("");
     setCatatan("");
+    setOngkir("");
+    setOngkirTagih("tagih");
     setRows([]);
     draf.hapus();
   };
@@ -1507,6 +1520,9 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
           total,
           status: "Aktif",
           catatan: catatan.trim() || null,
+          // Kolom ongkir hanya dikirim kalau ada ongkirnya, jadi pesanan tanpa ongkir
+          // tetap bisa disimpan walau migrasi_ongkir_grosir.sql belum dijalankan.
+          ...(ongkirNum > 0 ? { ongkir_jumlah: ongkirNum, ongkir_ditagihkan: ongkirDitagihkan } : {}),
         }),
       });
 
@@ -1563,8 +1579,38 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
         catatanStok: `Pesanan grosir ${nomorPesanan}`,
       });
 
+      // 4. Ongkir -> otomatis jadi Pengeluaran "Ongkir Grosir" di Keuangan. Dilakukan setelah
+      //    pesanan & stok tersimpan; kalau gagal, pesanan tetap aman dan catatannya bisa
+      //    dibuat lewat Edit Pesanan > Simpan (tidak akan dobel karena ditautkan lewat id).
+      let ongkirGagal = "";
+      if (ongkirNum > 0) {
+        try {
+          const namaOngkir = pelangganIdFinal
+            ? pelangganGrosir.find((p) => p.id === pelangganIdFinal)?.nama || pelangganNamaBaru.trim()
+            : pelangganNamaBaru.trim();
+          const idKeuangan = await sinkronCatatanOngkirGrosir({
+            master,
+            pesanan: { ...pesanan, keuangan_ongkir_id: null },
+            namaPelanggan: namaOngkir,
+            ongkir: ongkirNum,
+          });
+          if (idKeuangan) {
+            await sb(`grosir_pesanan?id=eq.${pesanan.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ keuangan_ongkir_id: idKeuangan }),
+            });
+          }
+        } catch (e) {
+          ongkirGagal = e?.message || "gagal";
+        }
+      }
+
       await reload();
-      showToast(`Pesanan ${nomorPesanan} tersimpan, stok diperbarui`);
+      if (ongkirGagal) {
+        showToast(`Pesanan ${nomorPesanan} tersimpan, tapi ongkir belum tercatat di Keuangan (${ongkirGagal}). Buka Edit Pesanan lalu Simpan untuk mencoba lagi.`, "err");
+      } else {
+        showToast(`Pesanan ${nomorPesanan} tersimpan, stok diperbarui`);
+      }
       resetForm();
       onClose();
     } catch (e) {
@@ -1805,10 +1851,14 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
             <input className={inputClass} value={catatan} onChange={(e) => setCatatan(e.target.value)} />
           </Field>
 
-          <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-lg px-4 py-3 mb-4">
-            <span className="text-sm text-slate-400">Total Pesanan</span>
-            <span className="text-lg font-bold text-amber-400">{fmtRp(total)}</span>
-          </div>
+          <BlokOngkir
+            ongkir={ongkir}
+            setOngkir={setOngkir}
+            ongkirTagih={ongkirTagih}
+            setOngkirTagih={setOngkirTagih}
+          />
+
+          <RingkasanTotalPesanan subtotalBarang={subtotalBarang} ongkirNum={ongkirNum} ongkirDitagihkan={ongkirDitagihkan} total={total} />
 
           <div className="flex gap-2">
             <button
@@ -1830,6 +1880,69 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
         </div>
       )}
     </ModalShell>
+  );
+}
+
+// Kolom Ongkir + pilihan Ditagihkan / Ditanggung toko — dipakai Buat & Edit Pesanan Grosir.
+function BlokOngkir({ ongkir, setOngkir, ongkirTagih, setOngkirTagih }) {
+  const adaOngkir = Number(ongkir) > 0;
+  const pilihan = [
+    { value: "tagih", label: "Ditagihkan ke pelanggan" },
+    { value: "toko", label: "Ditanggung toko" },
+  ];
+  return (
+    <div className="mb-4">
+      <Field label="Ongkir (opsional)">
+        <InputRupiah value={ongkir} onChange={setOngkir} placeholder="0" />
+      </Field>
+      <div className="grid grid-cols-2 gap-2 -mt-1">
+        {pilihan.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => setOngkirTagih(o.value)}
+            className={`text-xs font-medium py-2 rounded-lg border ${
+              ongkirTagih === o.value
+                ? "bg-amber-500/15 border-amber-500 text-amber-400"
+                : "border-slate-800 text-slate-400 hover:border-slate-700"
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <div className="text-[11px] text-slate-500 mt-1.5">
+        {adaOngkir
+          ? ongkirTagih === "tagih"
+            ? "Ongkir ditambahkan ke total tagihan dan tampil sebagai baris \"Ongkir\" terpisah di nota. Ongkirnya juga tercatat otomatis sebagai Pengeluaran \"Ongkir Grosir\" di Keuangan."
+            : "Total tagihan tidak berubah. Ongkirnya tercatat otomatis sebagai Pengeluaran \"Ongkir Grosir\" di Keuangan."
+          : "Kalau pelanggan bayar langsung ke ekspedisi, kosongkan kolom ongkir."}
+      </div>
+    </div>
+  );
+}
+
+// Ringkasan total: barang, ongkir (kalau ditagihkan), lalu total tagihan.
+function RingkasanTotalPesanan({ subtotalBarang, ongkirNum, ongkirDitagihkan, total }) {
+  return (
+    <div className="bg-slate-900 border border-slate-800 rounded-lg px-4 py-3 mb-4">
+      {ongkirDitagihkan && (
+        <div className="mb-2 pb-2 border-b border-slate-800 space-y-1 text-xs text-slate-400">
+          <div className="flex items-center justify-between">
+            <span>Subtotal barang</span>
+            <span className="text-slate-300">{fmtRp(subtotalBarang)}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span>Ongkir</span>
+            <span className="text-slate-300">{fmtRp(ongkirNum)}</span>
+          </div>
+        </div>
+      )}
+      <div className="flex items-center justify-between">
+        <span className="text-sm text-slate-400">Total Pesanan</span>
+        <span className="text-lg font-bold text-amber-400">{fmtRp(total)}</span>
+      </div>
+    </div>
   );
 }
 
@@ -2019,6 +2132,8 @@ export function EditPesananForm({
   // belum ada duit masuk — nilai lama pesanan.metode_bayar tetap
   // dipertahankan apa adanya (tidak ikut ke-null-kan/ke-overwrite).
   const [catatan, setCatatan] = useState(pesanan.catatan || "");
+  const [ongkir, setOngkir] = useState(() => ongkirPesanan(pesanan) || "");
+  const [ongkirTagih, setOngkirTagih] = useState(pesanan.ongkir_ditagihkan === false ? "toko" : "tagih");
   const [rows, setRows] = useState(() =>
     (detailItems || []).map((d) => ({
       _key: `row-${++_itemRowSeq}`,
@@ -2090,7 +2205,11 @@ export function EditPesananForm({
       .filter((r) => r.sumber_produk === "sku" && r.sku === skuKey && r._key !== kecualiKey)
       .reduce((a, r) => a + (Number(r.qty) || 0), 0);
 
-  const total = rows.reduce((a, r) => a + (Number(r.qty) || 0) * (Number(r.harga) || 0), 0);
+  const subtotalBarang = rows.reduce((a, r) => a + (Number(r.qty) || 0) * (Number(r.harga) || 0), 0);
+  const ongkirNum = Number(ongkir) || 0;
+  const ongkirDitagihkan = ongkirNum > 0 && ongkirTagih === "tagih";
+  // Total tagihan = barang + ongkir kalau ditagihkan ke pelanggan.
+  const total = subtotalBarang + (ongkirDitagihkan ? ongkirNum : 0);
 
   const rowError = (r) => {
     if (r.sumber_produk === "sku") {
@@ -2118,6 +2237,8 @@ export function EditPesananForm({
       namaToko: toko ? toko.nama_toko : null,
       catatan: catatan.trim() || null,
       total,
+      ongkir: ongkirNum,
+      ongkirDitagihkan,
       items: rows.map((r) => ({
         sumber_produk: r.sumber_produk,
         sku: r.sumber_produk === "sku" ? r.sku : null,
@@ -2191,10 +2312,14 @@ export function EditPesananForm({
         </button>
       </div>
 
-      <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-lg px-4 py-3 mb-4">
-        <span className="text-sm text-slate-400">Total Pesanan</span>
-        <span className="text-lg font-bold text-amber-400">{fmtRp(total)}</span>
-      </div>
+      <BlokOngkir
+        ongkir={ongkir}
+        setOngkir={setOngkir}
+        ongkirTagih={ongkirTagih}
+        setOngkirTagih={setOngkirTagih}
+      />
+
+      <RingkasanTotalPesanan subtotalBarang={subtotalBarang} ongkirNum={ongkirNum} ongkirDitagihkan={ongkirDitagihkan} total={total} />
 
       <div className="flex gap-2">
         <button

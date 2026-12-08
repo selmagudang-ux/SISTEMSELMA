@@ -1468,6 +1468,15 @@ export function totalDepositPerPelanggan(depositList) {
 // Pesanan berstatus "Batal" TIDAK pernah dihitung ke omset manapun.
 // =========================================================
 
+// Omset sebuah pesanan grosir = nilai BARANG saja. Ongkir yang ditagihkan ke pelanggan
+// (grosir_pesanan.ongkir_jumlah + ongkir_ditagihkan, lihat lib/ongkirGrosir.js) ikut
+// total tagihan tetapi tidak dihitung sebagai omset/laba barang.
+const omsetPesananGrosir = (p) => {
+  const total = Number(p.total) || 0;
+  const ongkirTagih = p.ongkir_ditagihkan === true ? Number(p.ongkir_jumlah) || 0 : 0;
+  return Math.max(0, total - ongkirTagih);
+};
+
 // Ringkasan omset & jumlah pesanan grosir, opsional difilter ke rentang
 // tanggal [dari, sampai] (format "YYYY-MM-DD", inklusif di kedua ujung).
 // dari/sampai kosong ("" atau null/undefined) = tidak dibatasi ke arah itu.
@@ -1478,7 +1487,7 @@ export function ringkasanGrosir(pesananGrosir, dari, sampai) {
     if (sampai && p.tanggal > sampai) return false;
     return true;
   });
-  const omset = list.reduce((a, p) => a + (Number(p.total) || 0), 0);
+  const omset = list.reduce((a, p) => a + omsetPesananGrosir(p), 0);
   const jumlahPesanan = list.length;
   return { omset, jumlahPesanan, rataRata: jumlahPesanan > 0 ? omset / jumlahPesanan : 0, list };
 }
@@ -1510,7 +1519,7 @@ export function omsetGrosirPerPeriode(pesananList) {
       });
     }
     const g = map.get(key);
-    g.omset += Number(p.total) || 0;
+    g.omset += omsetPesananGrosir(p);
     g.jumlahPesanan += 1;
   });
 
@@ -1531,7 +1540,7 @@ export function laporanBulananGrosir(pesananGrosir, tahun) {
   list.forEach((p) => {
     const idx = Number((p.tanggal || "").slice(5, 7)) - 1;
     if (idx >= 0 && idx < 12) {
-      omsetBulan[idx] += Number(p.total) || 0;
+      omsetBulan[idx] += omsetPesananGrosir(p);
       jumlahBulan[idx] += 1;
     }
   });

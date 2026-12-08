@@ -2,6 +2,7 @@ import { useState, useEffect, lazy, Suspense } from "react";
 import { Trash2, AlertTriangle, Download, RotateCcw, Printer, ArrowRight, Loader2, Pencil } from "lucide-react";
 import { ModalShell, Badge, suggestKode, Field, inputClass, ZoomableImage } from "./ui";
 import { STAGE_META, COLOR, STAGE_ROLE, canAdvanceStage, roleLabel, isSuperadminLike, bisa, KONFIRMASI_DATANG_META, KATEGORI_ONGKIR_BARANG_DATANG, KATEGORI_PEMBAYARAN_SUPPLIER, REKENING_PEMBAYARAN_SUPPLIER, REKENING_ONGKIR_BARANG_DATANG } from "../lib/constants";
+import { sinkronCatatanOngkirGrosir, hapusCatatanOngkirGrosir, ongkirPesanan, ongkirTertagih } from "../lib/ongkirGrosir";
 import { hariIniLokal } from "../lib/tanggalLokal";
 import {
   sb, sbAll, sbUploadFoto, kompresFotoProduk, calcHarga, fmtRp, labelFor, downloadFotos, nextKode, resolveHargaSku,
@@ -2044,6 +2045,14 @@ export default function ModalRouter({
         </div>
         <div className="rounded-lg border border-slate-800 overflow-hidden mb-3">
           {[
+            ...(ongkirPesanan(p) > 0
+              ? ongkirTertagih(p) > 0
+                ? [
+                    ["Subtotal Barang", fmtRp((Number(p.total) || 0) - ongkirTertagih(p))],
+                    ["Ongkir (ditagihkan)", fmtRp(ongkirTertagih(p))],
+                  ]
+                : [["Ongkir (ditanggung toko)", fmtRp(ongkirPesanan(p))]]
+              : []),
             ["Total", fmtRp(p.total)],
             ["Sudah Dibayar", fmtRp(totalDibayar)],
             ["Sisa Hutang", sisaHutang > 0 ? fmtRp(sisaHutang) : "Lunas"],
@@ -2494,6 +2503,11 @@ export default function ModalRouter({
                 // lepasPemasukanCekoutDariGudang di atas.
                 await lepasPemasukanCekoutDariGudang(p, { master, marketplaceTransaksi, keuanganTransaksi });
 
+                // Catatan ongkir (Pengeluaran "Ongkir Grosir") ikut terhapus.
+                if (p.keuangan_ongkir_id) {
+                  await hapusCatatanOngkirGrosir(p.keuangan_ongkir_id);
+                }
+
                 await sb(`grosir_pesanan?id=eq.${p.id}`, { method: "DELETE" });
               }, "Pesanan dihapus permanen")
             }
@@ -2770,6 +2784,11 @@ export default function ModalRouter({
             //    dibuat", jadi biarkan nilai lamanya apa adanya (null kalau
             //    memang belum dibayar saat dibuat) daripada ke-overwrite
             //    tiap kali item pesanan diedit.
+            //    data.total = total tagihan (barang + ongkir kalau ditagihkan ke pelanggan).
+            //    Kolom ongkir hanya ikut dikirim kalau pesanan ini punya / pernah punya ongkir,
+            //    jadi edit pesanan biasa tidak butuh migrasi_ongkir_grosir.sql.
+            const ongkirBaru = Number(data.ongkir) || 0;
+            const adaOngkirSebelumnya = ongkirPesanan(p) > 0 || !!p.keuangan_ongkir_id;
             const statusBaru = hitungStatusBayar(data.total, totalDibayar);
             await sb(`grosir_pesanan?id=eq.${p.id}`, {
               method: "PATCH",
@@ -2778,8 +2797,33 @@ export default function ModalRouter({
                 catatan: data.catatan,
                 total: data.total,
                 status_bayar: statusBaru,
+                ...(ongkirBaru > 0 || adaOngkirSebelumnya
+                  ? {
+                      ongkir_jumlah: ongkirBaru > 0 ? ongkirBaru : null,
+                      ongkir_ditagihkan: ongkirBaru > 0 ? !!data.ongkirDitagihkan : null,
+                    }
+                  : {}),
               }),
             });
+
+            // 3b. Ongkir -> Pengeluaran "Ongkir Grosir" di Keuangan. Baris yang SAMA (lewat
+            //     keuangan_ongkir_id) diperbarui kalau nominal berubah, dihapus kalau ongkir
+            //     dikosongkan, dibuat kalau baru — jadi tidak pernah ada catatan ganda.
+            if (ongkirBaru > 0 || adaOngkirSebelumnya) {
+              const namaPelangganOngkir = (pelangganGrosir || []).find((x) => x.id === p.pelanggan_id)?.nama;
+              const idKeuanganOngkir = await sinkronCatatanOngkirGrosir({
+                master,
+                pesanan: p,
+                namaPelanggan: namaPelangganOngkir,
+                ongkir: ongkirBaru,
+              });
+              if ((idKeuanganOngkir || null) !== (p.keuangan_ongkir_id || null)) {
+                await sb(`grosir_pesanan?id=eq.${p.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ keuangan_ongkir_id: idKeuanganOngkir }),
+                });
+              }
+            }
 
             // 4. Kelebihan bayar akibat edit (total baru diedit turun sampai
             //    di bawah yang sudah dibayar) tidak boleh hangus — sama
@@ -3601,9 +3645,17 @@ export default function ModalRouter({
                     }),
                   });
                 }
+                // Ongkir pesanan ini (Pengeluaran "Ongkir Grosir" di Keuangan) ikut dihapus.
+                if (p.keuangan_ongkir_id) {
+                  await hapusCatatanOngkirGrosir(p.keuangan_ongkir_id);
+                }
                 await sb(`grosir_pesanan?id=eq.${p.id}`, {
                   method: "PATCH",
-                  body: JSON.stringify({ status: "Batal", alasan_batal: alasanBatal }),
+                  body: JSON.stringify({
+                    status: "Batal",
+                    alasan_batal: alasanBatal,
+                    ...(p.keuangan_ongkir_id ? { keuangan_ongkir_id: null } : {}),
+                  }),
                 });
               }, "Pesanan dibatalkan, stok dikembalikan")
             }

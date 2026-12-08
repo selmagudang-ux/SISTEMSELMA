@@ -224,6 +224,20 @@ function NotaIsi({ pesanan: p, pelanggan, detailItems, totalDibayar, sisaHutang,
 
       <table className="w-full border-collapse">
         <tbody>
+          {/* Ongkir yang ditagihkan tampil terpisah dari harga barang. Ongkir yang
+              ditanggung toko tidak ditampilkan karena tidak ditagihkan ke pelanggan. */}
+          {p.ongkir_ditagihkan === true && Number(p.ongkir_jumlah) > 0 && (
+            <>
+              <tr>
+                <td className="p-0">Subtotal Barang</td>
+                <td className="p-0 text-right">{fmtRp((Number(p.total) || 0) - Number(p.ongkir_jumlah))}</td>
+              </tr>
+              <tr>
+                <td className="p-0">Ongkir</td>
+                <td className="p-0 text-right">{fmtRp(Number(p.ongkir_jumlah))}</td>
+              </tr>
+            </>
+          )}
           <tr>
             <td className="p-0 font-bold">TOTAL</td>
             <td className="p-0 text-right font-bold">{fmtRp(p.total)}</td>
