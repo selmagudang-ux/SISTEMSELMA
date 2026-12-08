@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FileDown, Loader2, AlertCircle, Check, Search } from "lucide-react";
 import { ModalShell } from "./ui";
 import { sb, sbAll, entitasSesi, detailModelPesanan } from "../lib/api";
+import { hariIniLokal, tanggalLokal } from "../lib/tanggalLokal";
 import { sbTulis } from "../lib/marketplaceImport";
 import { fotoUntukSku } from "../lib/PdfKatalog";
 import KATEGORI_JUBELIO from "../lib/jubelioKategori.json";
@@ -45,11 +46,11 @@ const potong = (arr, n) => {
   return out;
 };
 const CFG_JSON = (c) => JSON.stringify({ ...c, peta: Object.fromEntries(Object.entries(c.peta || {}).filter(([, v]) => v)) });
-const hariIni = () => new Date().toISOString().slice(0, 10);
+const hariIni = () => hariIniLokal();
 const bulanLalu = () => {
   const d = new Date();
   d.setDate(d.getDate() - 30);
-  return d.toISOString().slice(0, 10);
+  return tanggalLokal(d);
 };
 const rapikan = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 // Nomor yang dipakai sebagai "No. Pesanan" di Jubelio = nomor yang tampil di rincian Barang Dagang: no. invoice kalau ada,

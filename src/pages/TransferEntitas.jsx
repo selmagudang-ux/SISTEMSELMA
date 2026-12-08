@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { Plus, Search, Trash2, PackageCheck, PackageX, Undo2, Truck, ArrowRight, RefreshCw, FileText, Tag } from "lucide-react";
 import { PageHeader, EmptyState, Badge, ModalShell, Field, inputClass } from "../components/ui";
 import { sb, sbAll, bacaPerEntitas, nextKode, entitasSesi, namaUsahaEntitas, alamatEntitas, teleponEntitas, fmtRp, priceCode, ENTITAS_DEFAULT } from "../lib/api";
+import { hariIniLokal } from "../lib/tanggalLokal";
 import { bisa, fiturMatiEntitas } from "../lib/constants";
 import { rencanaKurangiRak } from "./Rak";
 import { TombolScanKamera } from "../components/ScanKamera";
@@ -611,7 +612,7 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
         // Kalau gagal, penerimaan tetap sah (stok sudah masuk); cukup beri peringatan.
         if (hasilSku?.skuBaru?.length) {
           try {
-            const tgl = new Date().toISOString().slice(0, 10);
+            const tgl = hariIniLokal();
             await sb("items", {
               method: "POST",
               body: JSON.stringify(hasilSku.skuBaru.map((b) => ({ tanggal: tgl, gudang: "Transfer", jumlah: b.jumlah, sku: b.sku, stage: "verifikasi" }))),

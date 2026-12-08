@@ -2,6 +2,7 @@ import { useState, useEffect, lazy, Suspense } from "react";
 import { Trash2, AlertTriangle, Download, RotateCcw, Printer, ArrowRight, Loader2, Pencil } from "lucide-react";
 import { ModalShell, Badge, suggestKode, Field, inputClass, ZoomableImage } from "./ui";
 import { STAGE_META, COLOR, STAGE_ROLE, canAdvanceStage, roleLabel, isSuperadminLike, bisa, KONFIRMASI_DATANG_META, KATEGORI_ONGKIR_BARANG_DATANG, KATEGORI_PEMBAYARAN_SUPPLIER, REKENING_PEMBAYARAN_SUPPLIER, REKENING_ONGKIR_BARANG_DATANG } from "../lib/constants";
+import { hariIniLokal } from "../lib/tanggalLokal";
 import {
   sb, sbAll, sbUploadFoto, kompresFotoProduk, calcHarga, fmtRp, labelFor, downloadFotos, nextKode, resolveHargaSku,
   totalDibayarPesanan, sisaHutangPesanan, hitungStatusBayar, saldoDepositPelanggan, rincianDepositPelanggan, todayDDMMYYYY,
@@ -3431,7 +3432,7 @@ export default function ModalRouter({
             await sb("keuangan_transaksi", {
               method: "POST",
               body: JSON.stringify({
-                tanggal: new Date().toISOString().slice(0, 10),
+                tanggal: hariIniLokal(),
                 tipe: "keluar",
                 rekening: data.rekening,
                 kategori: data.kategoriKode,
@@ -3518,7 +3519,7 @@ export default function ModalRouter({
             await sb("keuangan_transaksi", {
               method: "POST",
               body: JSON.stringify({
-                tanggal: new Date().toISOString().slice(0, 10),
+                tanggal: hariIniLokal(),
                 tipe: "keluar",
                 rekening: data.rekening,
                 kategori: data.kategoriKode,
@@ -5150,7 +5151,7 @@ export default function ModalRouter({
                 body: JSON.stringify({
                   sku: selectedSku.sku,
                   qty: jumlahRusak,
-                  tanggal: new Date().toISOString().slice(0, 10),
+                  tanggal: hariIniLokal(),
                   catatan: modal.item.alasan_rusak || null,
                   item_id: modal.item.id,
                   kode_bon: modal.item.kode_pesanan || null,
@@ -5246,7 +5247,7 @@ export default function ModalRouter({
                 body: JSON.stringify({
                   sku,
                   qty: jumlahRusak,
-                  tanggal: new Date().toISOString().slice(0, 10),
+                  tanggal: hariIniLokal(),
                   catatan: modal.item.alasan_rusak || null,
                   item_id: modal.item.id,
                   kode_bon: modal.item.kode_pesanan || null,
@@ -5310,7 +5311,7 @@ export default function ModalRouter({
                 body: JSON.stringify({
                   sku,
                   qty: jumlahRusak,
-                  tanggal: new Date().toISOString().slice(0, 10),
+                  tanggal: hariIniLokal(),
                   catatan: modal.item.alasan_rusak || null,
                   item_id: modal.item.id,
                   kode_bon: modal.item.kode_pesanan || null,
@@ -5436,7 +5437,7 @@ export default function ModalRouter({
                     body: JSON.stringify({
                       sku,
                       qty: jumlahRusakAsal,
-                      tanggal: new Date().toISOString().slice(0, 10),
+                      tanggal: hariIniLokal(),
                       catatan: modal.item.alasan_rusak || null,
                       item_id: modal.item.id,
                       kode_bon: modal.item.kode_pesanan || null,
@@ -5576,7 +5577,7 @@ export default function ModalRouter({
               await sb("items", {
                 method: "POST",
                 body: JSON.stringify({
-                  tanggal: new Date().toISOString().slice(0, 10),
+                  tanggal: hariIniLokal(),
                   gudang: "Pembelian",
                   jumlah: row.jumlah,
                   sku: row.sku,
@@ -5910,7 +5911,7 @@ export default function ModalRouter({
               run(async () => {
                 await sb(`retur_supplier?id=eq.${rt.id}`, {
                   method: "PATCH",
-                  body: JSON.stringify({ status: "selesai", tanggal_selesai: new Date().toISOString().slice(0, 10) }),
+                  body: JSON.stringify({ status: "selesai", tanggal_selesai: hariIniLokal() }),
                 });
                 window.dispatchEvent(new Event("retur-berubah"));
               }, "Retur ditandai selesai")
@@ -6241,7 +6242,7 @@ export default function ModalRouter({
               await sb("items", {
                 method: "POST",
                 body: JSON.stringify({
-                  tanggal: new Date().toISOString().slice(0, 10),
+                  tanggal: hariIniLokal(),
                   gudang: "Pembelian",
                   jumlah: 0,
                   sku: modal.item.sku,
@@ -6282,7 +6283,7 @@ export default function ModalRouter({
               await sb("items", {
                 method: "POST",
                 body: JSON.stringify({
-                  tanggal: new Date().toISOString().slice(0, 10),
+                  tanggal: hariIniLokal(),
                   gudang: "Pembelian",
                   jumlah: 0,
                   sku: modal.item.sku,

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { Plus, Landmark, Pencil, Trash2, Search, ImageIcon, Wallet, TrendingDown, Coins, Boxes } from "lucide-react";
 import { PageHeader, EmptyState, StatCard, Badge, ModalShell, Field, inputClass, InputRupiah, InputTanggal, SearchableSelect, formatTanggalID } from "../components/ui";
 import { sb, fmtRp, sbUploadFoto, kompresFotoProduk } from "../lib/api";
+import { hariIniLokal } from "../lib/tanggalLokal";
 import { bisa } from "../lib/constants";
 import { KATEGORI_ASET, STATUS_ASET, asetMasihDimiliki, hitungPenyusutan, ringkasAset, kodeAsetBerikut } from "../lib/aset";
 
@@ -12,7 +13,7 @@ import { KATEGORI_ASET, STATUS_ASET, asetMasihDimiliki, hitungPenyusutan, ringka
 // Tabel: aset (supabase/migrations/20261121_aset.sql), dipisah per PT otomatis lewat sb().
 // =========================================================
 
-const hariIni = () => new Date().toISOString().slice(0, 10);
+const hariIni = () => hariIniLokal();
 
 const OPSI_KATEGORI = Object.entries(KATEGORI_ASET).map(([value, m]) => ({ value, label: m.label }));
 const OPSI_STATUS = Object.entries(STATUS_ASET).map(([value, m]) => ({ value, label: m.label }));

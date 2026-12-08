@@ -2155,8 +2155,6 @@ function LaporanKeuangan({ keuanganTransaksi, pesananMasuk = [], marketplaceTran
             persediaan: persediaanToko.data ? persediaanToko.data.nilai : undefined,
             // Stok barang habis pakai x harga beli rata-rata (Pengadaan Barang > Barang Habis Pakai).
             persediaan_hp: persediaanHP.data ? persediaanHP.data.nilai : undefined,
-            // Belanja habis pakai yang sudah dibayar tapi barangnya belum diterima.
-            uang_muka: persediaanHP.data ? persediaanHP.data.uangMuka : undefined,
             // Aset tetap (harga perolehan per kategori + akumulasi penyusutan), piutang grosir, saldo marketplace, titipan deposit.
             ...(dataNeraca.data ? dataNeraca.data.nilai : {}),
             ...ekuitas.nilai,

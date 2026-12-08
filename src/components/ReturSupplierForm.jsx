@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from "react";
 import { Undo2, X, Camera, FileText } from "lucide-react";
 import { ModalShell, Field, SearchableSelect, InputTanggal, InputRupiah, inputClass } from "./ui";
 import { BUKTI_ACCEPT, fileAdalahPdf } from "../lib/bukti";
+import { hariIniLokal } from "../lib/tanggalLokal";
 import { fmtRp, petaKasRekening, kasDariRekening, LABEL_KAS, URUTAN_KAS, rekeningEntitasSesi } from "../lib/api";
 
 const PENYELESAIAN = [
@@ -62,7 +63,7 @@ function BuktiInput({ files, setFiles, label }) {
 // items = baris barang_rusak (di mode ajukan sudah membawa .supplier dari bon asalnya).
 export default function ReturSupplierForm({ mode = "ajukan", items, retur, suppliers, master, onClose, onSubmit, saving }) {
   const ajukan = mode === "ajukan";
-  const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
+  const [tanggal, setTanggal] = useState(hariIniLokal());
   const [supplier, setSupplier] = useState(retur?.supplier || "");
   // Mode ajukan: pilihan boleh campur banyak supplier -> otomatis dipisah per supplier
   // (satu retur + satu surat tiap supplier). Catatan yang supplier-nya belum diketahui

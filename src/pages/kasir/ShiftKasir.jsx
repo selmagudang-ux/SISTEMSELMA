@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X, Loader2, AlertCircle, CheckCircle2, LockOpen, LogOut, Download, Archive } from "lucide-react";
 import { fmtRp, sb } from "../../lib/api";
+import { tanggalLokal } from "../../lib/tanggalLokal";
 import { BuktiBayarInput } from "../../components/ui";
 import { unggahBuktiBanyak } from "../AlurKas";
 import { bukaShift, ringkasShift, tutupShift, pesanErrorKasir, muatRincianShift, nomorShiftHarian, muatMaster } from "./kasirApi";
@@ -182,7 +183,7 @@ export function ModalTutupShift({ shift, onSelesai, onClose }) {
           identitas,
           shift: { ...shift, ...(hasil?.tutup_at ? { tutup_at: hasil.tutup_at } : {}) },
           nomorHarian: nomorHarian?.nomor ?? "",
-          tanggal: nomorHarian?.tanggal || new Date(shift.buka_at).toISOString().slice(0, 10),
+          tanggal: nomorHarian?.tanggal || tanggalLokal(new Date(shift.buka_at)),
           kasir: shift.kasir_nama,
           ringkas,
           hasil,

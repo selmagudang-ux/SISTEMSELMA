@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRightLeft, Warehouse, Plus, X, PackageCheck, Camera, ScanLine, Loader2, CheckCircle2, Search, ShoppingBag, Truck, Trash2, ChevronLeft, Receipt } from "lucide-react";
 import { BUKTI_ACCEPT, fileAdalahPdf, urlAdalahPdf, daftarBukti } from "../lib/bukti";
+import { hariIniLokal } from "../lib/tanggalLokal";
 import { ModalShell, Field, Combobox, SearchableSelect, SearchableSelectOrNew, KodeGabunganInput, inputClass, InputTanggal, InputRupiah, SuggestInput, Badge, useWaktuBayar, InputWaktuBayar, BuktiBayarInput } from "./ui";
 import { fmtRp, calcHarga, sameProdukKecualiUkuran, saldoPerRekening, pelangganDenganWa, petaKasRekening, kasDariRekening, LABEL_KAS, KAS_KECIL, KAS_BANK, URUTAN_KAS, rekeningEntitasSesi, daftarTujuanPencairan, tujuanPencairanDefault } from "../lib/api";
 import { rakForSku } from "../pages/Rak";
@@ -84,7 +85,7 @@ function baris(tanggal) {
 }
 
 export function BarangMasukForm({ onClose, onSubmit, saving, session }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hariIniLokal();
   const isSuperadmin = bisa(session?.role, "sku.barang_masuk_banyak");
 
   // Mode banyak sekaligus: khusus superadmin. Role lain tetap pakai form
@@ -304,7 +305,7 @@ function modelsDariDraf(p) {
 // mengirim `bonList` berisi SATU elemen supaya handler "pesan-barang" di
 // ModalRouter.jsx (yang menerima banyak bon sekaligus) tidak perlu diubah.
 export function PesanBarangForm({ onClose, onSubmit, saving, initial = {}, suppliers }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hariIniLokal();
   const [tanggal, setTanggal] = useState(today);
   const [supplier, setSupplier] = useState(initial.supplier || "");
   const [jenis, setJenis] = useState("Pembelian");
@@ -623,7 +624,7 @@ function PilihBoxScreen({ jumlahBoxTotal, boxFinal, onClose, onPilih, kodeRefere
 // fisiknya ternyata dibarengi lebih dari satu bon, bisa "Tambah Bon" — lihat
 // bonTambahanBaru di atas & `extraBonList` di bawah.
 export function KonfirmasiDatangForm({ pesanan, onClose, onSubmit, saving, suppliers, master, pesananMasuk }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hariIniLokal();
   // `pesanan` yang dibuka bisa jadi pesanan ROOT (PSN-xxxx) atau salah satu
   // bon tambahannya (BON-xxxx, induk_id menunjuk ke root) — tergantung baris
   // mana yang diklik "Konfirmasi Datang"-nya di tabel Pesanan Barang. Data
@@ -1793,7 +1794,7 @@ export function EditBarangDatangForm({ pesanan, onClose, onSubmit, saving, suppl
   const jenisAwal = pesanan?.jenis || "Pembelian";
   const jenisDikenal = JENIS_BARANG_MASUK.includes(jenisAwal);
 
-  const [tanggal, setTanggal] = useState(pesanan?.tanggal_pesan || new Date().toISOString().slice(0, 10));
+  const [tanggal, setTanggal] = useState(pesanan?.tanggal_pesan || hariIniLokal());
   const [fotoBon, setFotoBon] = useState(null);
   const [fotoBonPreview, setFotoBonPreview] = useState(pesanan?.foto_bon_url || null);
   const [supplier, setSupplier] = useState(pesanan?.supplier || "");
@@ -4908,7 +4909,7 @@ function PilihKasBaru({ value, onChange }) {
 }
 
 export function KeuanganTransaksiForm({ transaksi, master, keuanganTransaksi, reload, onClose, onSubmit, saving }) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = hariIniLokal();
   const [tanggal, setTanggal] = useState(transaksi?.tanggal || todayIso);
   const [tipe, setTipe] = useState(transaksi?.tipe || "masuk");
   const [rekening, setRekening] = useState(transaksi?.rekening || "");
@@ -5819,7 +5820,7 @@ export function MarketplaceTokoForm({ platform, toko, kodeBaru, onClose, onSubmi
 }
 
 export function MarketplaceTransaksiForm({ tipe, platform, tokoLabel, onClose, onSubmit, saving }) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = hariIniLokal();
   const [tanggal, setTanggal] = useState(todayIso);
   const [jumlah, setJumlah] = useState("");
   const [keterangan, setKeterangan] = useState("");
@@ -5899,7 +5900,7 @@ export function MarketplaceIklanCatatForm({ item, onClose, onSubmit, saving }) {
 }
 
 export function MarketplacePencairanForm({ platform, tokoLabel, saldo, rekeningList, onClose, onSubmit, saving }) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = hariIniLokal();
   const [tanggal, setTanggal] = useState(todayIso);
   const [jumlah, setJumlah] = useState(saldo > 0 ? saldo : "");
   const [rekening, setRekening] = useState("");
