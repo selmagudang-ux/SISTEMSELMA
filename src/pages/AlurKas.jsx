@@ -529,7 +529,7 @@ function FormPengisianKas({ k, onClose, onSaved, showToast }) {
         <input className={inputClass} value={keterangan} onChange={(e) => setKeterangan(e.target.value)} placeholder="Pengisian kas kecil" />
       </Field>
       <Field label="Bukti Transfer (wajib — foto atau PDF, boleh lebih dari satu)">
-        <input type="file" accept={BUKTI_ACCEPT} multiple onChange={(e) => { setFotoList((l) => [...l, ...Array.from(e.target.files || [])]); e.target.value = ""; }} className={fileCls} />
+        <input type="file" accept={BUKTI_ACCEPT} multiple onChange={(e) => { const berkas = Array.from(e.target.files || []); setFotoList((l) => [...l, ...berkas]); e.target.value = ""; }} className={fileCls} />
         {fotoList.length === 0 ? (
           <div className="text-[11px] text-slate-500 mt-1">Wajib dilampirkan sebelum bisa disimpan. Foto (JPG/PNG) atau PDF (maks 10 MB per file).</div>
         ) : (

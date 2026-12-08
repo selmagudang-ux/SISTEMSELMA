@@ -24,7 +24,7 @@ function BuktiInput({ files, setFiles, label }) {
           multiple
           className="hidden"
           onChange={(e) => {
-            setFiles((l) => [...l, ...Array.from(e.target.files || [])]);
+            const berkas = Array.from(e.target.files || []); setFiles((l) => [...l, ...berkas]);
             e.target.value = "";
           }}
         />

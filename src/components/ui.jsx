@@ -324,7 +324,7 @@ export function BuktiBayarInput({ files, setFiles, wajib = false }) {
         accept={BUKTI_ACCEPT}
         multiple
         onChange={(e) => {
-          setFiles((l) => [...l, ...Array.from(e.target.files || [])]);
+          const berkas = Array.from(e.target.files || []); setFiles((l) => [...l, ...berkas]);
           e.target.value = "";
         }}
         className="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700"

@@ -1394,7 +1394,7 @@ function FormAntarEntitas({ k, semua = [], master = {}, role, entitasAkun, kodeH
         <input className={inputClass} value={keterangan} onChange={(e) => setKeterangan(e.target.value)} />
       </Field>
       <Field label="Bukti Transfer (wajib — foto atau PDF, boleh lebih dari satu)">
-        <input type="file" accept={BUKTI_ACCEPT} multiple onChange={(e) => { setFotoList((l) => [...l, ...Array.from(e.target.files || [])]); e.target.value = ""; }} className={fileCls} />
+        <input type="file" accept={BUKTI_ACCEPT} multiple onChange={(e) => { const berkas = Array.from(e.target.files || []); setFotoList((l) => [...l, ...berkas]); e.target.value = ""; }} className={fileCls} />
         {fotoList.length === 0 && <div className="text-[11px] text-slate-500 mt-1">Wajib dilampirkan sebelum bisa disimpan. Foto (JPG/PNG) atau PDF (maks 10 MB per file).</div>}
         {fotoList.map((f, i) => (
           <div key={`${f.name}-${i}`} className="relative mt-2 rounded-lg border border-slate-800 bg-slate-950/60 p-2">

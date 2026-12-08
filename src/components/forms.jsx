@@ -5191,7 +5191,7 @@ export function KeuanganTransaksiForm({ transaksi, master, keuanganTransaksi, re
           accept={BUKTI_ACCEPT}
           multiple
           onChange={(e) => {
-            setFotoList((l) => [...l, ...Array.from(e.target.files || [])]);
+            const berkas = Array.from(e.target.files || []); setFotoList((l) => [...l, ...berkas]);
             e.target.value = "";
           }}
           className="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700"

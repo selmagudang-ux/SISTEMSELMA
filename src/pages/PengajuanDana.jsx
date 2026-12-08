@@ -725,7 +725,7 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
       </Field>
 
       <Field label="Lampiran pendukung (opsional — tagihan, invoice, foto/PDF)">
-        <input type="file" accept={BUKTI_ACCEPT} multiple onChange={(e) => { setFileList((l) => [...l, ...Array.from(e.target.files || [])]); e.target.value = ""; }} className={fileCls} />
+        <input type="file" accept={BUKTI_ACCEPT} multiple onChange={(e) => { const berkas = Array.from(e.target.files || []); setFileList((l) => [...l, ...berkas]); e.target.value = ""; }} className={fileCls} />
         {fileList.map((f, i) => (
           <div key={`${f.name}-${i}`} className="flex items-center justify-between gap-2 mt-1.5 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-1.5">
             <a href={pratinjau[i]} target="_blank" rel="noreferrer" className="text-xs text-emerald-400 truncate">
