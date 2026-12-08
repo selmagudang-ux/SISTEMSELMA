@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, Plus, Loader2, Pencil, ArrowDownToLine, ClipboardCheck, Trash2, Camera, ImagePlus, FileDown, Check, Send, Radio, History } from "lucide-react";
+import { Search, Plus, Loader2, Pencil, ArrowDownToLine, ClipboardCheck, Trash2, Camera, ImagePlus, FileDown, Check, Send, Radio, History, ChevronRight } from "lucide-react";
 import { sb, sbAll, fmtRp, entitasSesi, sbUploadFoto, kompresFotoProduk } from "../../lib/api";
 import { InputRupiah } from "../../components/ui";
 import { getSession } from "../../lib/auth";
@@ -70,7 +70,7 @@ const PEMBANDING = {
   "stok-asc": (a, b) => stokAngka(a) - stokAngka(b) || kolator.compare(a.nama || "", b.nama || ""),
   "stok-desc": (a, b) => stokAngka(b) - stokAngka(a) || kolator.compare(a.nama || "", b.nama || ""),
 };
-const KOLOM = "lg:grid-cols-[1.25rem_3rem_minmax(0,1fr)_7rem_6rem_6.5rem_4rem_11rem]";
+const KOLOM_ANAK = "lg:grid-cols-[1.25rem_3rem_minmax(0,1fr)_5rem_6rem_6.5rem_4rem_11rem]";
 
 const pesan = (e) => {
   const m = String(e?.message || e || "");
@@ -766,6 +766,7 @@ export default function BarangTiktok({ onBerubah }) {
   const [form, setForm] = useState(null);
   const [formSet, setFormSet] = useState(null);
   const [pilih, setPilih] = useState(() => new Set()); // id barang yang dicentang
+  const [buka, setBuka] = useState(() => new Set()); // kunci kode live yang sedang dibuka
   const [hapusPilih, setHapusPilih] = useState(false);
   const [mutasi, setMutasi] = useState(null);
   const [opname, setOpname] = useState(null);
@@ -813,12 +814,44 @@ export default function BarangTiktok({ onBerubah }) {
       .sort(PEMBANDING[urut] || PEMBANDING.kode);
   }, [rows, q, filter, urut]);
   useEffect(() => { setBatas(PER_TAHAP); }, [q, filter, urut]);
-  const terlihat = useMemo(() => tampil.slice(0, batas), [tampil, batas]);
+  // Dikelompokkan per KODE LIVE: satu baris = satu kode live, klik untuk melihat barang/ukuran di dalamnya.
+  const kelompok = useMemo(() => {
+    const peta = new Map();
+    for (const r of tampil) {
+      const live = String(r.kode_live || "").trim();
+      const kunci = live.toUpperCase();
+      if (!peta.has(kunci)) peta.set(kunci, { kunci, live, items: [] });
+      peta.get(kunci).items.push(r);
+    }
+    const arr = [...peta.values()];
+    for (const g of arr) {
+      g.items.sort((a, b) => kolator.compare(a.ukuran || "", b.ukuran || "") || kolator.compare(a.kode || "", b.kode || ""));
+      g.stok = g.items.reduce((n, r) => n + (r.komponen ? 0 : stokAngka(r)), 0);
+      g.foto = g.items.find((r) => r.foto_url)?.foto_url || "";
+      g.nama = g.items[0]?.nama || "";
+      const hj = g.items.map((r) => Number(r.harga_jual) || 0).filter(Boolean);
+      g.hMin = hj.length ? Math.min(...hj) : 0;
+      g.hMax = hj.length ? Math.max(...hj) : 0;
+    }
+    const cmp = urut === "stok-asc" ? (a, b) => a.stok - b.stok
+      : urut === "stok-desc" ? (a, b) => b.stok - a.stok
+      : urut === "nama" ? (a, b) => kolator.compare(a.nama, b.nama)
+      : null;
+    arr.sort((a, b) => {
+      if (!a.kunci !== !b.kunci) return a.kunci ? -1 : 1; // "Tanpa kode live" selalu di bawah
+      return (cmp && cmp(a, b)) || kolator.compare(a.live, b.live);
+    });
+    return arr;
+  }, [tampil, urut]);
+  const terlihat = useMemo(() => kelompok.slice(0, batas), [kelompok, batas]);
+  const ubahBuka = (k) => setBuka((m) => { const n = new Set(m); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const semuaTerbuka = kelompok.length > 0 && kelompok.every((g) => buka.has(g.kunci));
+  const bukaSemua = () => setBuka(semuaTerbuka ? new Set() : new Set(kelompok.map((g) => g.kunci)));
   const terpilih = useMemo(() => (rows || []).filter((r) => pilih.has(r.id)), [rows, pilih]);
   const semuaTampilDipilih = tampil.length > 0 && tampil.every((r) => pilih.has(r.id));
   const ubahPilih = (id) => setPilih((m) => { const n = new Set(m); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const pilihSemuaTampil = () => setPilih((m) => { const n = new Set(m); if (semuaTampilDipilih) tampil.forEach((r) => n.delete(r.id)); else tampil.forEach((r) => n.add(r.id)); return n; });
-  const sisa = tampil.length - terlihat.length;
+  const sisa = kelompok.length - terlihat.length;
 
   // Kode saran untuk tambah manual: ENT-TT-nomor berikutnya
   const kodeSaran = useMemo(() => {
@@ -922,50 +955,100 @@ export default function BarangTiktok({ onBerubah }) {
           </div>
         ) : (
           <>
-            <div className="text-[11px] text-slate-500 mb-2">Menampilkan {terlihat.length} dari {tampil.length} barang{tampil.length !== rows.length ? ` (total ${rows.length})` : ""}</div>
-            <ul className="rounded-xl border border-slate-800 divide-y divide-slate-800/70 overflow-hidden">
-              <li className={`hidden lg:grid ${KOLOM} gap-3 items-center px-3 py-2 bg-slate-900/60 text-[11px] uppercase tracking-wide text-slate-500`}>
-                <span />
-                <span />
-                <span>Barang</span>
-                <span>Kode live</span>
-                <span className="text-right">HPP</span>
-                <span className="text-right">Harga jual</span>
-                <span className="text-right">Stok</span>
-                <span className="text-right pr-2">Aksi</span>
-              </li>
-              {terlihat.map((r) => {
-                const habis = stokAngka(r) <= 0;
+            <div className="flex items-center justify-between gap-3 mb-2">
+              <div className="text-[11px] text-slate-500">{kelompok.length} kode live · {tampil.length} barang{tampil.length !== rows.length ? ` (total ${rows.length})` : ""}</div>
+              <button type="button" onClick={bukaSemua} className="text-[11px] text-slate-400 hover:text-amber-300 underline">{semuaTerbuka ? "Tutup semua" : "Buka semua"}</button>
+            </div>
+            <ul className="space-y-2">
+              {terlihat.map((g) => {
+                const terbuka = buka.has(g.kunci);
+                const semuaDipilih = g.items.every((r) => pilih.has(r.id));
+                const ukuranAda = g.items.filter((r) => r.ukuran);
+                const harga = !g.hMax ? "–" : g.hMin === g.hMax ? fmtRp(g.hMax) : `${fmtRp(g.hMin)} – ${fmtRp(g.hMax)}`;
+                const pilihGrup = () => setPilih((m) => { const n = new Set(m); g.items.forEach((r) => (semuaDipilih ? n.delete(r.id) : n.add(r.id))); return n; });
                 return (
-                  <li key={r.id} className={`hover:bg-slate-900/50 ${r.nonaktif ? "opacity-50" : ""}`}>
-                    <div className={`hidden lg:grid ${KOLOM} gap-3 items-center px-3 py-2`}>
-                      <input type="checkbox" checked={pilih.has(r.id)} onChange={() => ubahPilih(r.id)} aria-label={`Pilih ${r.kode}`} />
-                      <FotoBarang r={r} />
-                      <InfoBarang r={r} />
-                      <div><KodeLive v={r.kode_live} uk={r.ukuran} /></div>
-                      <div className="text-right text-xs text-slate-400 tabular-nums">{r.hpp ? fmtRp(r.hpp) : "–"}</div>
-                      <div className="text-right text-sm font-semibold text-amber-400 tabular-nums">{fmtRp(r.harga_jual)}</div>
-                      <div className={`text-right text-sm tabular-nums ${habis ? "text-red-400 font-semibold" : "text-slate-200"}`}>{stokAngka(r)}</div>
-                      <div className="flex justify-end"><AksiBarang r={r} {...aksi} /></div>
-                    </div>
-                    <div className="lg:hidden p-3">
-                      <div className="flex items-start gap-3">
-                        <input type="checkbox" checked={pilih.has(r.id)} onChange={() => ubahPilih(r.id)} className="mt-4" aria-label={`Pilih ${r.kode}`} />
-                        <FotoBarang r={r} />
-                        <div className="min-w-0 flex-1">
-                          <InfoBarang r={r} />
-                          <div className="mt-1"><KodeLive v={r.kode_live} uk={r.ukuran} /></div>
-                        </div>
-                        <div className="text-right flex-shrink-0">
-                          <div className="text-sm font-semibold text-amber-400 tabular-nums">{fmtRp(r.harga_jual)}</div>
-                          <div className={`text-[11px] ${habis ? "text-red-400 font-semibold" : "text-slate-400"}`}>stok {stokAngka(r)}</div>
-                        </div>
+                  <li key={g.kunci || "_tanpa"} className="rounded-xl border border-slate-800 overflow-hidden">
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={terbuka}
+                      onClick={() => ubahBuka(g.kunci)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ubahBuka(g.kunci); } }}
+                      className="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-slate-900/60 bg-slate-900/30"
+                    >
+                      <input type="checkbox" checked={semuaDipilih} onClick={(e) => e.stopPropagation()} onChange={pilihGrup} aria-label={`Pilih semua barang ${g.live || "tanpa kode live"}`} />
+                      <ChevronRight size={16} className={`flex-shrink-0 text-slate-500 transition-transform ${terbuka ? "rotate-90" : ""}`} />
+                      <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+                        {g.foto ? (
+                          <FotoThumb src={g.foto} judul={`${g.live} · ${g.nama}`} className="w-10 h-10 rounded-lg object-cover bg-slate-800" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg border border-dashed border-slate-800 flex items-center justify-center text-slate-700"><ImagePlus size={14} /></div>
+                        )}
                       </div>
-                      <div className="mt-1.5 flex items-center justify-between border-t border-slate-800/70 pt-1">
-                        <span className="text-[11px] text-slate-500">{r.hpp ? `HPP ${fmtRp(r.hpp)}` : "HPP belum diisi"}</span>
-                        <AksiBarang r={r} {...aksi} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {g.live ? <KodeLive v={g.live} /> : <span className="text-xs font-semibold text-slate-400">Tanpa kode live</span>}
+                          <span className="text-[11px] text-slate-500">{g.items.length} barang</span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate mt-0.5" title={g.nama}>{g.nama}</div>
+                        {!terbuka && ukuranAda.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {ukuranAda.slice(0, 8).map((r) => (
+                              <span key={r.id} className={`text-[10px] font-mono rounded px-1.5 py-0.5 border ${stokAngka(r) <= 0 ? "border-slate-800 text-slate-600" : "border-slate-700 text-slate-300"}`}>{r.ukuran}</span>
+                            ))}
+                            {ukuranAda.length > 8 && <span className="text-[10px] text-slate-500">+{ukuranAda.length - 8}</span>}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <div className="text-sm font-semibold text-amber-400 tabular-nums">{harga}</div>
+                        <div className={`text-[11px] ${g.stok <= 0 ? "text-red-400 font-semibold" : "text-slate-400"}`}>stok {g.stok}</div>
                       </div>
                     </div>
+                    {terbuka && (
+                      <ul className="divide-y divide-slate-800/70 border-t border-slate-800">
+                        <li className={`hidden lg:grid ${KOLOM_ANAK} gap-3 items-center px-3 py-1.5 bg-slate-900/60 text-[11px] uppercase tracking-wide text-slate-500`}>
+                          <span /><span /><span>Barang</span><span>Ukuran</span>
+                          <span className="text-right">HPP</span><span className="text-right">Harga jual</span><span className="text-right">Stok</span><span className="text-right pr-2">Aksi</span>
+                        </li>
+                        {g.items.map((r) => {
+                          const habis = stokAngka(r) <= 0;
+                          const ukuran = r.ukuran ? <span className="text-[11px] font-mono text-slate-300 bg-slate-800 border border-slate-700 rounded-md px-1.5 py-0.5">{r.ukuran}</span> : <span className="text-[11px] text-slate-600">–</span>;
+                          return (
+                            <li key={r.id} className={`hover:bg-slate-900/50 ${r.nonaktif ? "opacity-50" : ""}`}>
+                              <div className={`hidden lg:grid ${KOLOM_ANAK} gap-3 items-center px-3 py-2`}>
+                                <input type="checkbox" checked={pilih.has(r.id)} onChange={() => ubahPilih(r.id)} aria-label={`Pilih ${r.kode}`} />
+                                <FotoBarang r={r} />
+                                <InfoBarang r={r} />
+                                <div>{ukuran}</div>
+                                <div className="text-right text-xs text-slate-400 tabular-nums">{r.hpp ? fmtRp(r.hpp) : "–"}</div>
+                                <div className="text-right text-sm font-semibold text-amber-400 tabular-nums">{fmtRp(r.harga_jual)}</div>
+                                <div className={`text-right text-sm tabular-nums ${habis ? "text-red-400 font-semibold" : "text-slate-200"}`}>{stokAngka(r)}</div>
+                                <div className="flex justify-end"><AksiBarang r={r} {...aksi} /></div>
+                              </div>
+                              <div className="lg:hidden p-3">
+                                <div className="flex items-start gap-3">
+                                  <input type="checkbox" checked={pilih.has(r.id)} onChange={() => ubahPilih(r.id)} className="mt-4" aria-label={`Pilih ${r.kode}`} />
+                                  <FotoBarang r={r} />
+                                  <div className="min-w-0 flex-1">
+                                    <InfoBarang r={r} />
+                                    <div className="mt-1">{ukuran}</div>
+                                  </div>
+                                  <div className="text-right flex-shrink-0">
+                                    <div className="text-sm font-semibold text-amber-400 tabular-nums">{fmtRp(r.harga_jual)}</div>
+                                    <div className={`text-[11px] ${habis ? "text-red-400 font-semibold" : "text-slate-400"}`}>stok {stokAngka(r)}</div>
+                                  </div>
+                                </div>
+                                <div className="mt-1.5 flex items-center justify-between border-t border-slate-800/70 pt-1">
+                                  <span className="text-[11px] text-slate-500">{r.hpp ? `HPP ${fmtRp(r.hpp)}` : "HPP belum diisi"}</span>
+                                  <AksiBarang r={r} {...aksi} />
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </li>
                 );
               })}
@@ -973,9 +1056,9 @@ export default function BarangTiktok({ onBerubah }) {
             {sisa > 0 && (
               <div className="flex items-center justify-center gap-3 pt-3">
                 <button onClick={() => setBatas((n) => n + PER_TAHAP)} className="border border-slate-800 hover:border-amber-500/50 text-slate-300 text-xs font-medium px-4 py-2 rounded-lg">
-                  Tampilkan {Math.min(PER_TAHAP, sisa)} lagi (sisa {sisa})
+                  Tampilkan {Math.min(PER_TAHAP, sisa)} kode live lagi (sisa {sisa})
                 </button>
-                <button onClick={() => setBatas(tampil.length)} className="text-[11px] text-slate-500 hover:text-slate-300 underline">Tampilkan semua</button>
+                <button onClick={() => setBatas(kelompok.length)} className="text-[11px] text-slate-500 hover:text-slate-300 underline">Tampilkan semua</button>
               </div>
             )}
           </>

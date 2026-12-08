@@ -1370,12 +1370,61 @@ function FormBayar({ belanja, itemBelanja = [], master, reload, onClose, onSaved
     return kode;
   };
 
+  // Penjaga klik ganda: state `saving` baru berlaku setelah render ulang, jadi dua ketukan cepat (mis. di HP) bisa lolos.
+  const sedangBayar = useRef(false);
+
   const bayar = async () => {
+    if (sedangBayar.current) return;
+    sedangBayar.current = true;
     setSaving(true);
+    let diklaim = false; // belanja sudah kita tandai "dibayar" (perlu dikembalikan kalau gagal)
+    const dibuat = []; // id transaksi Keuangan yang sudah kita buat (perlu dihapus kalau gagal)
     try {
-      // Unggah bukti DULU: kalau gagal, belum ada pengeluaran yang tercatat di Keuangan.
+      // 1) Tolak kalau di Keuangan SUDAH ada transaksi untuk belanja INI yang belum tertaut — biasanya sisa dari pembayaran
+      //    sebelumnya yang gagal di tengah jalan. Mencatat lagi hanya akan membuatnya dobel.
+      //    Kode BHP dinomori per PT (tiap PT mulai dari BHP-0001), jadi kecocokan harus ketat: keterangan persis seperti yang
+      //    ditulis aplikasi (kode + supplier) DAN rekening milik PT ini. Transaksi PT lain dengan kode sama tidak ikut terhitung.
+      const supSufiks = belanja.supplier ? ` - ${belanja.supplier}` : "";
+      const ketUtama = `Belanja ${belanja.kode}${supSufiks}`;
+      const awalSelisih = `Selisih belanja ${belanja.kode}`;
+      const rekeningPT = new Set(rekeningList.map((r) => r.kode));
+      const mirip = await sb(
+        `keuangan_transaksi?tipe=eq.keluar&keterangan=ilike.${encodeURIComponent(`*${belanja.kode}*`)}&select=id,tanggal,jumlah,keterangan,rekening`
+      ).catch(() => []);
+      const sisa = (mirip || []).filter((t) => {
+        if (t.id === belanja.keuangan_transaksi_id || t.id === belanja.keuangan_selisih_id) return false;
+        if (!rekeningPT.has(t.rekening)) return false;
+        const k = t.keterangan || "";
+        const selisihIni =
+          k.startsWith(awalSelisih) && [undefined, ":", " "].includes(k[awalSelisih.length]) && (!supSufiks || k.endsWith(supSufiks));
+        return k === ketUtama || selisihIni;
+      });
+      if (sisa.length) {
+        throw new Error(
+          `Di Keuangan sudah ada ${sisa.length} pengeluaran untuk ${belanja.kode} (${sisa
+            .slice(0, 3)
+            .map((t) => `${t.tanggal} ${fmtRp(t.jumlah)}`)
+            .join("; ")}) yang belum tertaut ke belanja ini — kemungkinan sisa pembayaran yang gagal. Hapus dulu di Keuangan, lalu catat pembayaran lagi.`
+        );
+      }
+
+      // 2) Unggah bukti DULU: kalau gagal, belum ada pengeluaran yang tercatat di Keuangan.
       const buktiUrls = files.length ? await unggahBuktiBanyak(files, belanja.kode) : [];
       const kategori = kategoriPilih === KATEGORI_BARU ? await cariAtauBuatKategori() : kategoriPilih;
+
+      // 3) Klaim: tandai dibayar HANYA kalau masih belum. Klik ganda / perangkat lain yang membayar bersamaan akan mendapat
+      //    hasil kosong di sini dan berhenti, sehingga transaksi Keuangan tidak terbuat dua kali.
+      const klaim = await sb(`belanja_habis_pakai?id=eq.${belanja.id}&or=(dibayar.is.null,dibayar.eq.false)`, {
+        method: "PATCH",
+        body: JSON.stringify({ dibayar: true, rekening, tanggal_bayar: tanggal }),
+      });
+      if (!Array.isArray(klaim) || klaim.length === 0) {
+        reload?.();
+        throw new Error(`${belanja.kode} sudah tercatat dibayar (mungkin dari perangkat lain). Muat ulang halaman untuk melihat statusnya.`);
+      }
+      diklaim = true;
+
+      // 4) Catat pengeluaran di Keuangan.
       const res = await sb("keuangan_transaksi", {
         method: "POST",
         body: JSON.stringify({
@@ -1389,33 +1438,28 @@ function FormBayar({ belanja, itemBelanja = [], master, reload, onClose, onSaved
         }),
       });
       const trx = Array.isArray(res) ? res[0] : res;
+      if (trx?.id) dibuat.push(trx.id);
       let trxSelisih = null;
       if (lebih > 0) {
-        try {
-          const r2 = await sb("keuangan_transaksi", {
-            method: "POST",
-            body: JSON.stringify({
-              tanggal,
-              tipe: "keluar",
-              rekening,
-              kategori: kategoriSelisih,
-              jumlah: lebih,
-              keterangan: `Selisih belanja ${belanja.kode}${ketSelisih ? `: ${ketSelisih}` : ""}${belanja.supplier ? ` - ${belanja.supplier}` : ""}`,
-            }),
-          });
-          trxSelisih = Array.isArray(r2) ? r2[0] : r2;
-        } catch (e) {
-          // Jangan tinggalkan pengeluaran barang saja: batalkan yang sudah dibuat.
-          if (trx?.id) await sb(`keuangan_transaksi?id=eq.${trx.id}`, { method: "DELETE" }).catch(() => {});
-          throw e;
-        }
+        const r2 = await sb("keuangan_transaksi", {
+          method: "POST",
+          body: JSON.stringify({
+            tanggal,
+            tipe: "keluar",
+            rekening,
+            kategori: kategoriSelisih,
+            jumlah: lebih,
+            keterangan: `Selisih belanja ${belanja.kode}${ketSelisih ? `: ${ketSelisih}` : ""}${belanja.supplier ? ` - ${belanja.supplier}` : ""}`,
+          }),
+        });
+        trxSelisih = Array.isArray(r2) ? r2[0] : r2;
+        if (trxSelisih?.id) dibuat.push(trxSelisih.id);
       }
+
+      // 5) Tautkan transaksi ke belanja.
       await sb(`belanja_habis_pakai?id=eq.${belanja.id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          dibayar: true,
-          rekening,
-          tanggal_bayar: tanggal,
           keuangan_transaksi_id: trx?.id ?? null,
           ...(trxSelisih?.id ? { keuangan_selisih_id: trxSelisih.id } : {}),
         }),
@@ -1423,7 +1467,28 @@ function FormBayar({ belanja, itemBelanja = [], master, reload, onClose, onSaved
       reload?.();
       await onSaved("Pembayaran dicatat di Keuangan");
     } catch (e) {
-      showToast?.(e.message || "Gagal menyimpan", "err");
+      // Batalkan semua yang sudah terlanjur dibuat supaya percobaan berikutnya tidak membuat transaksi dobel.
+      let gagalBatal = false;
+      for (const id of dibuat) {
+        try {
+          await sb(`keuangan_transaksi?id=eq.${id}`, { method: "DELETE" });
+        } catch {
+          gagalBatal = true;
+        }
+      }
+      if (diklaim) {
+        await sb(`belanja_habis_pakai?id=eq.${belanja.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ dibayar: false, tanggal_bayar: null, keuangan_transaksi_id: null, keuangan_selisih_id: null }),
+        }).catch(() => {
+          gagalBatal = true;
+        });
+      }
+      const tambahan = gagalBatal
+        ? ` PERHATIAN: pembatalan otomatis tidak sepenuhnya berhasil — periksa Keuangan dan status ${belanja.kode} sebelum mencoba lagi.`
+        : "";
+      showToast?.((e.message || "Gagal menyimpan") + tambahan, "err");
+      sedangBayar.current = false;
       setSaving(false);
     }
   };
