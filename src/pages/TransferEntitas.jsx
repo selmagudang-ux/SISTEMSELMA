@@ -831,7 +831,11 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
       }
     }
     // Logo pengirim: yang diunggah di profil perusahaan (PT Selma cadangannya logo bawaan di kode).
-    const logo = jenis === "surat" ? (await (await import("../lib/logoEntitas")).ambilLogoPdf(master, t.entitas_asal)) || undefined : undefined;
+    const modLogo = jenis === "surat" ? await import("../lib/logoEntitas") : null;
+    const logo = modLogo ? (await modLogo.ambilLogoPdf(master, t.entitas_asal)) || undefined : undefined;
+    if (modLogo && !logo && modLogo.logoUrlEntitas(master, t.entitas_asal)) {
+      showToast?.("Logo perusahaan pengirim gagal dimuat, surat jalan dicetak tanpa logo. Cek koneksi lalu cetak ulang.", "warn", 6000);
+    }
     const pengirim = { nama: namaUsahaEntitas(master, t.entitas_asal), alamat: alamatEntitas(master, t.entitas_asal), telepon: teleponEntitas(master, t.entitas_asal), logo };
     const penerima = { nama: namaUsahaEntitas(master, t.entitas_tujuan), alamat: alamatEntitas(master, t.entitas_tujuan), telepon: teleponEntitas(master, t.entitas_tujuan) };
     return jenis === "surat" ? buatSuratJalan({ t, pengirim, penerima }) : buatLabelPaket({ t, pengirim, penerima });

@@ -40,19 +40,54 @@ export async function kompresLogo(file) {
 }
 
 // Unduh gambar dari URL jadi data URL PNG (format yang dipakai jsPDF.addImage). null kalau gagal.
+// Sengaja TIDAK memakai cache browser: logo yang tadi sudah tampil sebagai <img> di Kelola Perusahaan bisa
+// tersimpan di cache tanpa header CORS, sehingga fetch() ke URL yang sama gagal diam-diam dan PDF tercetak tanpa logo.
+// Gambar apa pun formatnya (PNG/JPG/WebP) digambar ulang lewat canvas supaya selalu jadi PNG yang valid untuk jsPDF.
 async function urlKeDataUrl(url) {
+  const bust = `${url}${url.includes("?") ? "&" : "?"}_pdf=${Date.now()}`;
+  let objectUrl = "";
   try {
-    const res = await fetch(url, { cache: "force-cache" });
-    if (!res.ok) return null;
+    const res = await fetch(bust, { cache: "no-store", mode: "cors" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
-    return await new Promise((ok) => {
-      const fr = new FileReader();
-      fr.onload = () => ok(String(fr.result));
-      fr.onerror = () => ok(null);
-      fr.readAsDataURL(blob);
+    objectUrl = URL.createObjectURL(blob);
+    const img = await new Promise((ok, gagal) => {
+      const el = new Image();
+      el.onload = () => ok(el);
+      el.onerror = () => gagal(new Error("gambar logo tidak bisa dibaca"));
+      el.src = objectUrl;
     });
-  } catch {
-    return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || 400;
+    canvas.height = img.naturalHeight || 400;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    return canvas.toDataURL("image/png");
+  } catch (err) {
+    console.warn("[logo PDF] gagal memuat logo perusahaan:", url, err);
+    // Cadangan: muat sebagai <img crossOrigin> (jalur lain dari fetch), tetap lewat canvas.
+    try {
+      return await new Promise((ok) => {
+        const el = new Image();
+        el.crossOrigin = "anonymous";
+        el.onload = () => {
+          try {
+            const c = document.createElement("canvas");
+            c.width = el.naturalWidth || 400;
+            c.height = el.naturalHeight || 400;
+            c.getContext("2d").drawImage(el, 0, 0);
+            ok(c.toDataURL("image/png"));
+          } catch {
+            ok(null);
+          }
+        };
+        el.onerror = () => ok(null);
+        el.src = bust;
+      });
+    } catch {
+      return null;
+    }
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 
