@@ -775,6 +775,16 @@ function FormSetujuiGaji({ p, namaEnt, rekeningList, bolehBayar, saving, onClose
   const [buktiBaris, setBuktiBaris] = useState({}); // id gaji -> [File] bukti transfer karyawan itu (opsional)
   const [rekBaris, setRekBaris] = useState({}); // id gaji -> rekening khusus karyawan itu (mis. sebagian cash, sebagian transfer)
   const daftar = Array.isArray(p.rincian_gaji) ? p.rincian_gaji : [];
+  // Rekening tujuan tiap karyawan (data diri di Absensi > Data Karyawan), dicocokkan lewat nama.
+  const [petaKaryawan, setPetaKaryawan] = useState(null);
+  useEffect(() => {
+    let batal = false;
+    listKaryawan(false, p.entitas_peminta)
+      .then((l) => { if (!batal) setPetaKaryawan(new Map((l || []).map((k) => [String(k.nama || "").trim().toLowerCase(), k]))); })
+      .catch(() => { if (!batal) setPetaKaryawan(new Map()); });
+    return () => { batal = true; };
+  }, [p.entitas_peminta]);
+  const salin = (teks) => { try { navigator.clipboard?.writeText(String(teks)); } catch { /* abaikan */ } };
   const sisa = daftar.filter((x) => !x.selesai);
   const rekDipakai = (it) => rekBaris[it.id] || rek;
   const semuaAdaRek = sisa.length > 0 && sisa.every((x) => !!rekDipakai(x));
@@ -803,6 +813,27 @@ function FormSetujuiGaji({ p, namaEnt, rekeningList, bolehBayar, saving, onClose
               )}
             </span>
             <BuktiLive urls={it.bukti_live} />
+            {!it.selesai && petaKaryawan && (() => {
+              const k = petaKaryawan.get(String(it.nama || "").trim().toLowerCase());
+              const adaRek = k && (k.no_rekening || k.nama_bank);
+              return (
+                <div className="w-full text-[11px]">
+                  {adaRek ? (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-300">
+                      <span className="text-slate-500">Rekening:</span>
+                      <b>{k.nama_bank || "—"}</b>
+                      <span className="font-mono">{k.no_rekening || "—"}</span>
+                      {k.atas_nama_rekening ? <span className="text-slate-400">a.n. {k.atas_nama_rekening}</span> : null}
+                      {k.no_rekening ? (
+                        <button type="button" onClick={() => salin(k.no_rekening)} className="text-sky-400 hover:text-sky-300 underline">Salin</button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <span className="text-slate-500">Rekening karyawan belum diisi (Absensi → Data Karyawan → Data diri)</span>
+                  )}
+                </div>
+              );
+            })()}
             {!it.selesai && (
               <div className="w-full flex items-start gap-2 text-[11px] text-slate-400">
                 <Paperclip size={12} className="flex-shrink-0 mt-1" />
