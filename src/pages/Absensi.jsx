@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { bisa } from "../lib/constants";
-import { Plus, Trash2, KeyRound, Ban, CheckCircle2, Download, Save, Loader2, ChevronLeft, ChevronRight, Pencil, Stethoscope, Clock } from "lucide-react";
+import { Plus, Trash2, KeyRound, Ban, CheckCircle2, Download, Save, Loader2, ChevronLeft, ChevronRight, Pencil, Stethoscope, Clock, Contact } from "lucide-react";
 import { PageHeader, EmptyState, StatCard, Field, inputClass, Badge, InputTanggal, formatTanggalID } from "../components/ui";
 import { downloadCsv, kodeHoldingPasti } from "../lib/api";
 import {
@@ -9,6 +9,9 @@ import {
   resetPasswordKaryawan,
   setAktifKaryawan,
   hapusKaryawan,
+  updateDataDiriKaryawan,
+  KOLOM_DATA_DIRI,
+  masaKerja,
   updateNamaKaryawan,
   updateIdKaryawan,
   listAbsensi,
@@ -868,11 +871,15 @@ function RekapAbsensi({ showToast, role }) {
 function DataKaryawan({ showToast, role }) {
   const bolehEditNama = bisa(role, "absensi.edit_nama");
   const [list, setList] = useState(null);
+  // Karyawan nonaktif disembunyikan secara bawaan (datanya tetap ada); centang untuk menampilkan.
+  const [tampilNonaktif, setTampilNonaktif] = useState(false);
   const [form, setForm] = useState({ id_karyawan: "", nama: "", password: "" });
   const [saving, setSaving] = useState(false);
   const [resetFor, setResetFor] = useState(null); // {id, nama, value}
   const [editNamaFor, setEditNamaFor] = useState(null); // {id, nama, value}
   const [savingNama, setSavingNama] = useState(false);
+  const [dataDiriFor, setDataDiriFor] = useState(null); // {id, nama, ...kolom data diri}
+  const [savingDiri, setSavingDiri] = useState(false);
 
   const load = async (force = false) => {
     try {
@@ -922,6 +929,26 @@ function DataKaryawan({ showToast, role }) {
       load(true);
     } catch (e) {
       showToast?.(e.message || "Gagal menghapus", "err");
+    }
+  };
+
+  const bukaDataDiri = (k) => {
+    const f = { id: k.id, nama: k.nama };
+    KOLOM_DATA_DIRI.forEach((c) => { f[c] = String(k[c] ?? "").slice(0, c.startsWith("tanggal") ? 10 : 500); });
+    setDataDiriFor(f);
+  };
+  const simpanDataDiri = async () => {
+    if (savingDiri || !dataDiriFor) return;
+    setSavingDiri(true);
+    try {
+      await updateDataDiriKaryawan(dataDiriFor.id, dataDiriFor);
+      showToast?.(`Data diri ${dataDiriFor.nama} disimpan.`);
+      setDataDiriFor(null);
+      load(true);
+    } catch (e) {
+      showToast?.(e.message || "Gagal menyimpan data diri", "err");
+    } finally {
+      setSavingDiri(false);
     }
   };
 
@@ -994,6 +1021,13 @@ function DataKaryawan({ showToast, role }) {
       ) : list.length === 0 ? (
         <EmptyState label="Belum ada karyawan terdaftar." />
       ) : (
+        <>
+        {list.some((k) => !k.aktif) && (
+          <label className="flex items-center gap-2 text-xs text-slate-400 mb-2 cursor-pointer w-fit">
+            <input type="checkbox" checked={tampilNonaktif} onChange={(e) => setTampilNonaktif(e.target.checked)} />
+            Tampilkan karyawan nonaktif ({list.filter((k) => !k.aktif).length})
+          </label>
+        )}
         <div className="border border-slate-800 rounded-xl overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-900/70 text-slate-400 text-xs">
@@ -1001,19 +1035,41 @@ function DataKaryawan({ showToast, role }) {
                 <th className="text-left px-3 py-2.5 font-medium">ID Karyawan</th>
                 <th className="text-left px-3 py-2.5 font-medium">Nama</th>
                 <th className="text-left px-3 py-2.5 font-medium">Status</th>
+                {bolehEditNama && <th className="text-left px-3 py-2.5 font-medium">Tanggal masuk</th>}
                 <th className="text-right px-3 py-2.5 font-medium">Aksi</th>
               </tr>
             </thead>
             <tbody>
-              {list.map((k) => (
+              {list.filter((k) => k.aktif || tampilNonaktif).map((k) => (
                 <tr key={k.id} className="border-t border-slate-800/70">
                   <td className="px-3 py-2.5 font-mono text-xs">{k.id_karyawan}</td>
                   <td className="px-3 py-2.5">{k.nama}</td>
                   <td className="px-3 py-2.5">
                     <Badge color={k.aktif ? "emerald" : "slate"}>{k.aktif ? "Aktif" : "Nonaktif"}</Badge>
                   </td>
+                  {bolehEditNama && (
+                    <td className="px-3 py-2.5 text-xs text-slate-300">
+                      {k.tanggal_masuk ? (
+                        <>
+                          {formatTanggalID(k.tanggal_masuk)}
+                          <div className="text-[11px] text-slate-500">{masaKerja(k.tanggal_masuk, k.aktif ? null : k.tanggal_keluar)}</div>
+                        </>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-3 py-2.5">
                     <div className="flex justify-end gap-1.5">
+                      {bolehEditNama && (
+                        <button
+                          title="Data diri & tanggal masuk"
+                          onClick={() => bukaDataDiri(k)}
+                          className="p-1.5 rounded-md text-slate-400 hover:text-amber-400 hover:bg-slate-800"
+                        >
+                          <Contact size={14} />
+                        </button>
+                      )}
                       {bolehEditNama && (
                         <button
                           title="Edit Nama & ID Karyawan"
@@ -1050,6 +1106,44 @@ function DataKaryawan({ showToast, role }) {
               ))}
             </tbody>
           </table>
+        </div>
+        </>
+      )}
+
+      {dataDiriFor && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-40 p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-lg p-5 max-h-[90vh] overflow-y-auto">
+            <div className="text-sm font-semibold mb-3">Data Diri — {dataDiriFor.nama}</div>
+            {(() => {
+              const set = (c) => (e) => setDataDiriFor((f) => ({ ...f, [c]: e.target.value }));
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
+                  <Field label="Tanggal masuk"><input type="date" className={inputClass} value={dataDiriFor.tanggal_masuk} onChange={set("tanggal_masuk")} /></Field>
+                  <Field label="Tanggal keluar (kalau sudah berhenti)"><input type="date" className={inputClass} value={dataDiriFor.tanggal_keluar} onChange={set("tanggal_keluar")} /></Field>
+                  <Field label="Nama bank"><input className={inputClass} placeholder="mis. BCA" value={dataDiriFor.nama_bank} onChange={set("nama_bank")} /></Field>
+                  <Field label="Nomor rekening"><input className={inputClass} inputMode="numeric" value={dataDiriFor.no_rekening} onChange={set("no_rekening")} /></Field>
+                  <Field label="Atas nama rekening"><input className={inputClass} value={dataDiriFor.atas_nama_rekening} onChange={set("atas_nama_rekening")} /></Field>
+                  <Field label="Nomor HP"><input className={inputClass} inputMode="tel" value={dataDiriFor.no_hp} onChange={set("no_hp")} /></Field>
+                  <div className="sm:col-span-2">
+                    <Field label="Alamat"><textarea rows={2} className={inputClass} value={dataDiriFor.alamat} onChange={set("alamat")} /></Field>
+                  </div>
+                  <Field label="Kontak darurat (nama)"><input className={inputClass} value={dataDiriFor.kontak_darurat_nama} onChange={set("kontak_darurat_nama")} /></Field>
+                  <Field label="Kontak darurat (no. HP)"><input className={inputClass} inputMode="tel" value={dataDiriFor.kontak_darurat_hp} onChange={set("kontak_darurat_hp")} /></Field>
+                  <div className="sm:col-span-2">
+                    <Field label="Catatan"><textarea rows={2} className={inputClass} value={dataDiriFor.catatan_karyawan} onChange={set("catatan_karyawan")} /></Field>
+                  </div>
+                </div>
+              );
+            })()}
+            <div className="flex gap-2 mt-3.5">
+              <button onClick={simpanDataDiri} disabled={savingDiri} className="flex-1 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-sm font-semibold py-2 rounded-lg">
+                {savingDiri ? "Menyimpan…" : "Simpan"}
+              </button>
+              <button onClick={() => setDataDiriFor(null)} className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold py-2 rounded-lg">
+                Batal
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

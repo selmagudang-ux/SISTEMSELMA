@@ -206,6 +206,41 @@ export async function updateNamaKaryawan(id, namaBaru) {
   }
 }
 
+// Data diri karyawan (kolom tambahan di tabel `karyawan`, lihat karyawan_data_diri.sql).
+export const KOLOM_DATA_DIRI = [
+  "tanggal_masuk", "tanggal_keluar", "nama_bank", "no_rekening", "atas_nama_rekening",
+  "no_hp", "alamat", "kontak_darurat_nama", "kontak_darurat_hp", "catatan_karyawan",
+];
+export async function updateDataDiriKaryawan(id, data) {
+  const body = {};
+  KOLOM_DATA_DIRI.forEach((k) => {
+    const v = String(data?.[k] ?? "").trim();
+    body[k] = v === "" ? null : v; // kolom tanggal tidak boleh string kosong
+  });
+  try {
+    return await sb(`karyawan?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(body) });
+  } catch (e) {
+    if (/column|kolom|PGRST204|42703/i.test(String(e?.message || ""))) {
+      throw new Error("Kolom data diri belum ada di database. Jalankan karyawan_data_diri.sql di Supabase SQL Editor dulu.");
+    }
+    throw e;
+  }
+}
+
+// Masa kerja dari tanggal masuk (YYYY-MM-DD) sampai hari ini / tanggal keluar. "" kalau belum diisi.
+export function masaKerja(masuk, keluar) {
+  if (!masuk) return "";
+  const a = new Date(`${String(masuk).slice(0, 10)}T00:00:00`);
+  const b = keluar ? new Date(`${String(keluar).slice(0, 10)}T00:00:00`) : new Date();
+  if (isNaN(a) || isNaN(b) || b < a) return "";
+  let bln = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+  if (b.getDate() < a.getDate()) bln -= 1;
+  if (bln < 1) return "< 1 bulan";
+  const th = Math.floor(bln / 12);
+  const sisa = bln % 12;
+  return [th ? `${th} tahun` : "", sisa ? `${sisa} bulan` : ""].filter(Boolean).join(" ");
+}
+
 // Hapus karyawan sekaligus SELURUH riwayat absennya (tabel `absensi`, dicocokkan
 // lewat karyawan_id). Riwayat dihapus dulu sebelum baris karyawan-nya, supaya
 // tidak ada data absensi "yatim" yang nyangkut nunjuk ke karyawan yang sudah
