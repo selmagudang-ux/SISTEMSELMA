@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { bisa } from "../lib/constants";
 import { Plus, Trash2, KeyRound, Ban, CheckCircle2, Download, Save, Loader2, ChevronLeft, ChevronRight, Pencil, Stethoscope, Clock, Contact } from "lucide-react";
 import { PageHeader, EmptyState, StatCard, Field, inputClass, Badge, InputTanggal, formatTanggalID } from "../components/ui";
-import { downloadCsv, kodeHoldingPasti } from "../lib/api";
+import { downloadCsv, kodeHoldingPasti, namaUsahaEntitas, alamatEntitas, teleponEntitas } from "../lib/api";
 import {
   listKaryawan,
   tambahKaryawan,
@@ -98,7 +98,7 @@ export default function Absensi({ sub, showToast, session, master }) {
       />
       {/* key=ent: berpindah perusahaan memuat ulang semua tab dari nol. */}
       {s === "rekap" && <RekapAbsensi key={ent} showToast={showToast} role={role} />}
-      {s === "karyawan" && <DataKaryawan key={ent} showToast={showToast} role={role} />}
+      {s === "karyawan" && <DataKaryawan key={ent} showToast={showToast} role={role} master={master} ent={ent} />}
       {s === "pengaturan" && <PengaturanAbsensi key={ent} showToast={showToast} />}
     </div>
   );
@@ -868,7 +868,7 @@ function RekapAbsensi({ showToast, role }) {
 // =========================================================
 // DATA KARYAWAN — kelola akun absen (terpisah dari akun login SELMA).
 // =========================================================
-function DataKaryawan({ showToast, role }) {
+function DataKaryawan({ showToast, role, master, ent }) {
   const bolehEditNama = bisa(role, "absensi.edit_nama");
   const [list, setList] = useState(null);
   // Karyawan nonaktif disembunyikan secara bawaan (datanya tetap ada); centang untuk menampilkan.
@@ -952,6 +952,54 @@ function DataKaryawan({ showToast, role }) {
     }
   };
 
+  // Cetak formulir data karyawan (PDF) dari isian yang sedang tampil di form (tidak perlu disimpan dulu).
+  const cetakDataDiri = async () => {
+    if (!dataDiriFor) return;
+    const tab = window.open("", "_blank"); // dibuka sekarang supaya tidak diblokir popup-blocker
+    try {
+      const asli = (list || []).find((x) => x.id === dataDiriFor.id) || {};
+      const [{ buatFormulirKaryawan }, { ambilLogoPdf }] = await Promise.all([import("../lib/PdfKaryawan"), import("../lib/logoEntitas")]);
+      const logo = (await ambilLogoPdf(master, ent).catch(() => null)) || undefined;
+      const kop = { nama: namaUsahaEntitas(master, ent), alamat: alamatEntitas(master, ent), telepon: teleponEntitas(master, ent), logo };
+      const { blob, nama } = buatFormulirKaryawan({ k: { ...asli, ...dataDiriFor }, kop });
+      const url = URL.createObjectURL(blob);
+      if (tab) tab.location.href = url;
+      else {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = nama;
+        a.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      tab?.close();
+      showToast?.(e.message || "Gagal membuat PDF", "err");
+    }
+  };
+
+  // Cetak formulir KOSONG (untuk diisi tangan oleh karyawan baru).
+  const cetakFormKosong = async () => {
+    const tab = window.open("", "_blank");
+    try {
+      const [{ buatFormulirKaryawan }, { ambilLogoPdf }] = await Promise.all([import("../lib/PdfKaryawan"), import("../lib/logoEntitas")]);
+      const logo = (await ambilLogoPdf(master, ent).catch(() => null)) || undefined;
+      const kop = { nama: namaUsahaEntitas(master, ent), alamat: alamatEntitas(master, ent), telepon: teleponEntitas(master, ent), logo };
+      const { blob, nama } = buatFormulirKaryawan({ kop, kosong: true });
+      const url = URL.createObjectURL(blob);
+      if (tab) tab.location.href = url;
+      else {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = nama;
+        a.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      tab?.close();
+      showToast?.(e.message || "Gagal membuat PDF", "err");
+    }
+  };
+
   const simpanReset = async () => {
     if (!resetFor?.value || resetFor.value.trim().length < 4) {
       showToast?.("Password baru minimal 4 karakter", "err");
@@ -996,7 +1044,14 @@ function DataKaryawan({ showToast, role }) {
   return (
     <div>
       <form onSubmit={tambah} className="bg-slate-900/50 border border-slate-800 rounded-xl p-4 mb-5">
-        <div className="text-sm font-semibold mb-3">Tambah Karyawan</div>
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="text-sm font-semibold">Tambah Karyawan</div>
+          {bolehEditNama && (
+            <button type="button" onClick={cetakFormKosong} className="text-xs text-sky-400 hover:text-sky-300 underline">
+              Cetak formulir kosong (PDF)
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="ID Karyawan">
             <input className={inputClass} value={form.id_karyawan} onChange={(e) => setForm((f) => ({ ...f, id_karyawan: e.target.value }))} />
@@ -1151,6 +1206,9 @@ function DataKaryawan({ showToast, role }) {
             <div className="flex gap-2 mt-3.5">
               <button onClick={simpanDataDiri} disabled={savingDiri} className="flex-1 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-sm font-semibold py-2 rounded-lg">
                 {savingDiri ? "Menyimpan…" : "Simpan"}
+              </button>
+              <button onClick={cetakDataDiri} className="flex-1 bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold py-2 rounded-lg">
+                Cetak PDF
               </button>
               <button onClick={() => setDataDiriFor(null)} className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold py-2 rounded-lg">
                 Batal
