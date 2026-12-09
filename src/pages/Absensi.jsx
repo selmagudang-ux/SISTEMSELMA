@@ -1120,6 +1120,15 @@ function DataKaryawan({ showToast, role }) {
               return (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
                   <Field label="Tanggal masuk"><input type="date" className={inputClass} value={dataDiriFor.tanggal_masuk} onChange={set("tanggal_masuk")} /></Field>
+                  <div className="sm:col-span-2">
+                    <Field label="Cara bayar gaji">
+                      <select className={inputClass} value={dataDiriFor.cara_bayar_gaji} onChange={set("cara_bayar_gaji")}>
+                        <option value="">Belum ditentukan</option>
+                        <option value="transfer">Transfer ke rekening</option>
+                        <option value="cash">Cash (tunai)</option>
+                      </select>
+                    </Field>
+                  </div>
                   <Field label="Nama bank"><input className={inputClass} placeholder="mis. BCA" value={dataDiriFor.nama_bank} onChange={set("nama_bank")} /></Field>
                   <Field label="Nomor rekening"><input className={inputClass} inputMode="numeric" value={dataDiriFor.no_rekening} onChange={set("no_rekening")} /></Field>
                   <Field label="Atas nama rekening"><input className={inputClass} value={dataDiriFor.atas_nama_rekening} onChange={set("atas_nama_rekening")} /></Field>

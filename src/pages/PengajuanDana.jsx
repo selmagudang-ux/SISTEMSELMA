@@ -816,9 +816,14 @@ function FormSetujuiGaji({ p, namaEnt, rekeningList, bolehBayar, saving, onClose
             {!it.selesai && petaKaryawan && (() => {
               const k = petaKaryawan.get(String(it.nama || "").trim().toLowerCase());
               const adaRek = k && (k.no_rekening || k.nama_bank);
+              const cash = k?.cara_bayar_gaji === "cash";
               return (
                 <div className="w-full text-[11px]">
-                  {adaRek ? (
+                  {cash ? (
+                    <span className="inline-block rounded-md bg-amber-500/15 text-amber-300 px-2 py-0.5 font-medium">
+                      Dibayar CASH — pilih rekening Pusat berjenis Uang Cash
+                    </span>
+                  ) : adaRek ? (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-300">
                       <span className="text-slate-500">Rekening:</span>
                       <b>{k.nama_bank || "—"}</b>

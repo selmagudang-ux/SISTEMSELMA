@@ -216,7 +216,7 @@ export async function updateNamaKaryawan(id, namaBaru) {
 
 // Data diri karyawan (kolom tambahan di tabel `karyawan`, lihat karyawan_data_diri.sql).
 export const KOLOM_DATA_DIRI = [
-  "tanggal_masuk", "nama_bank", "no_rekening", "atas_nama_rekening",
+  "tanggal_masuk", "cara_bayar_gaji", "nama_bank", "no_rekening", "atas_nama_rekening",
   "no_hp", "alamat", "kontak_darurat_nama", "kontak_darurat_hp", "catatan_karyawan",
 ];
 export async function updateDataDiriKaryawan(id, data) {
