@@ -1129,9 +1129,13 @@ function DataKaryawan({ showToast, role }) {
                       </select>
                     </Field>
                   </div>
+                  {dataDiriFor.cara_bayar_gaji !== "cash" && (
+                    <>
                   <Field label="Nama bank"><input className={inputClass} placeholder="mis. BCA" value={dataDiriFor.nama_bank} onChange={set("nama_bank")} /></Field>
                   <Field label="Nomor rekening"><input className={inputClass} inputMode="numeric" value={dataDiriFor.no_rekening} onChange={set("no_rekening")} /></Field>
                   <Field label="Atas nama rekening"><input className={inputClass} value={dataDiriFor.atas_nama_rekening} onChange={set("atas_nama_rekening")} /></Field>
+                    </>
+                  )}
                   <Field label="Nomor HP"><input className={inputClass} inputMode="tel" value={dataDiriFor.no_hp} onChange={set("no_hp")} /></Field>
                   <div className="sm:col-span-2">
                     <Field label="Alamat"><textarea rows={2} className={inputClass} value={dataDiriFor.alamat} onChange={set("alamat")} /></Field>
