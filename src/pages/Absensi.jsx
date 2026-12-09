@@ -1057,6 +1057,7 @@ function DataKaryawan({ showToast, role }) {
                       ) : (
                         <span className="text-slate-600">—</span>
                       )}
+                      {!k.aktif && k.tanggal_keluar && <div className="text-[11px] text-red-400/80">Keluar {formatTanggalID(k.tanggal_keluar)}</div>}
                     </td>
                   )}
                   <td className="px-3 py-2.5">
@@ -1119,7 +1120,6 @@ function DataKaryawan({ showToast, role }) {
               return (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
                   <Field label="Tanggal masuk"><input type="date" className={inputClass} value={dataDiriFor.tanggal_masuk} onChange={set("tanggal_masuk")} /></Field>
-                  <Field label="Tanggal keluar (kalau sudah berhenti)"><input type="date" className={inputClass} value={dataDiriFor.tanggal_keluar} onChange={set("tanggal_keluar")} /></Field>
                   <Field label="Nama bank"><input className={inputClass} placeholder="mis. BCA" value={dataDiriFor.nama_bank} onChange={set("nama_bank")} /></Field>
                   <Field label="Nomor rekening"><input className={inputClass} inputMode="numeric" value={dataDiriFor.no_rekening} onChange={set("no_rekening")} /></Field>
                   <Field label="Atas nama rekening"><input className={inputClass} value={dataDiriFor.atas_nama_rekening} onChange={set("atas_nama_rekening")} /></Field>

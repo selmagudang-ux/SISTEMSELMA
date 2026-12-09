@@ -172,11 +172,19 @@ export async function resetPasswordKaryawan(id, newPassword) {
   });
 }
 
+// Menonaktifkan otomatis mencatat tanggal keluar (hari ini, WIB); mengaktifkan lagi mengosongkannya.
+// Kalau kolom tanggal_keluar belum ada di database (karyawan_data_diri.sql belum dijalankan), status tetap diubah.
 export async function setAktifKaryawan(id, aktif) {
-  return sb(`karyawan?id=eq.${id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ aktif }),
-  });
+  const hariIni = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
+  try {
+    return await sb(`karyawan?id=eq.${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ aktif, tanggal_keluar: aktif ? null : hariIni }),
+    });
+  } catch (e) {
+    if (!/column|kolom|PGRST204|42703/i.test(String(e?.message || ""))) throw e;
+    return sb(`karyawan?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ aktif }) });
+  }
 }
 
 // Ubah nama karyawan — khusus superadmin & owner (ditegakkan di halaman UI).
@@ -208,7 +216,7 @@ export async function updateNamaKaryawan(id, namaBaru) {
 
 // Data diri karyawan (kolom tambahan di tabel `karyawan`, lihat karyawan_data_diri.sql).
 export const KOLOM_DATA_DIRI = [
-  "tanggal_masuk", "tanggal_keluar", "nama_bank", "no_rekening", "atas_nama_rekening",
+  "tanggal_masuk", "nama_bank", "no_rekening", "atas_nama_rekening",
   "no_hp", "alamat", "kontak_darurat_nama", "kontak_darurat_hp", "catatan_karyawan",
 ];
 export async function updateDataDiriKaryawan(id, data) {
