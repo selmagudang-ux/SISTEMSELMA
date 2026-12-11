@@ -900,7 +900,23 @@ export async function gantiNamaSku({ id, skuLama, skuBaru }) {
 
   const ent = entitasSesi();
   const dipakai = await sbDasar(`sku_master?sku=eq.${encodeURIComponent(baru)}&select=id`);
-  if (dipakai?.length) throw new Error(`SKU "${baru}" sudah dipakai SKU lain. Pilih nama yang berbeda.`);
+  if (dipakai?.length) {
+    // Daftar Master Barang hanya menampilkan SKU yang punya stok di PT ini, sedangkan cek ini ke katalog
+    // bersama — jadi SKU bentrok bisa "tidak kelihatan" di daftar. Jelaskan di mana SKU itu berada.
+    let lokasi = "";
+    try {
+      const stok = await sbDasar(`sku_stok?sku=eq.${encodeURIComponent(baru)}&select=entitas`);
+      const pt = [...new Set((stok || []).map((r) => r.entitas))];
+      if (!pt.length) {
+        lokasi = " SKU itu masih tercatat di katalog bersama tetapi tidak punya stok di PT mana pun (sisa SKU yang pernah dihapus), makanya tidak muncul di daftar. Minta Super Appa membersihkannya dari katalog.";
+      } else if (!pt.includes(ent)) {
+        lokasi = ` SKU itu ada di katalog bersama dan dipakai PT lain (${pt.join(", ")}), makanya tidak muncul di daftar PT ini.`;
+      } else {
+        lokasi = " SKU itu ada di PT ini — coba cari dengan kata kunci persis (cek juga filter/kategori yang sedang aktif).";
+      }
+    } catch { /* abaikan, pakai pesan umum */ }
+    throw new Error(`SKU "${baru}" sudah ada di katalog Master Barang.${lokasi} Pilih nama yang berbeda.`);
+  }
 
   const diPTLain = await sbDasar(`sku_stok?sku=eq.${encodeURIComponent(skuLama)}&entitas=neq.${encodeURIComponent(ent)}&select=entitas`);
   if (diPTLain?.length) {
