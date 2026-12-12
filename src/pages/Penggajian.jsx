@@ -187,6 +187,15 @@ export default function Penggajian({ session, master, showToast }) {
   const [gaji, setGaji] = useState([]);
   const [memuat, setMemuat] = useState(false);
   const [sibuk, setSibuk] = useState(null); // id gaji / "simpan" yang sedang diproses
+  // Komputer: kirim slip lewat menu Bagikan Windows (WhatsApp Desktop terbuka dengan PDF sudah terlampir). Bisa dimatikan.
+  const [bagikanDesktop, setBagikanDesktop] = useState(() => {
+    try { return localStorage.getItem("selma-gaji-wa-bagikan") !== "0"; } catch { return true; }
+  });
+  const ubahBagikanDesktop = (v) => {
+    setBagikanDesktop(v);
+    try { localStorage.setItem("selma-gaji-wa-bagikan", v ? "1" : "0"); } catch { /* abaikan */ }
+  };
+  const bisaBagikanBerkas = typeof navigator !== "undefined" && !!navigator.canShare?.({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] });
 
   const [tipePeriode, setTipePeriodeState] = useState(bacaTipePeriode); // bulan | tanggal | rentang | siklus | mingguan
   const [hitungUntuk, setHitungUntuk] = useState(() => bawaanHitungUntuk(bacaTipePeriode())); // semua | bulanan | harian | per_jam (host live)
@@ -766,8 +775,9 @@ export default function Penggajian({ session, master, showToast }) {
     const kar = peta.get(g.karyawan_id);
     const n = normalisasiWa(kar?.no_hp);
     const sentuh = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+    const pakaiBagikan = bisaBagikanBerkas && (sentuh || bagikanDesktop);
     // Tab dibuka lebih dulu (selagi masih "klik" admin) supaya tidak diblokir browser; isinya diisi sesudah slip dibuat.
-    const tab = sentuh ? null : window.open("", "_blank");
+    const tab = pakaiBagikan ? null : window.open("", "_blank");
     setSibuk(`wa-${g.id}`);
     try {
       const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
@@ -800,7 +810,7 @@ export default function Penggajian({ session, master, showToast }) {
         "",
         "Terima kasih.",
       ].join("\n");
-      if (sentuh && navigator.canShare?.({ files: semuaFile })) {
+      if (pakaiBagikan && navigator.canShare?.({ files: semuaFile })) {
         try {
           await navigator.share({ files: semuaFile, text: pesan });
           return;
@@ -1311,6 +1321,12 @@ export default function Penggajian({ session, master, showToast }) {
               {sibuk === "slip" ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Slip semua ({lapBaris.filter((b) => b.gaji.status !== "batal").length})
             </button>
           </div>
+          {bisaBagikanBerkas && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") && (
+            <label className="flex items-center gap-2 mb-3 text-xs text-md-on-surface-variant cursor-pointer">
+              <input type="checkbox" checked={bagikanDesktop} onChange={(e) => ubahBagikanDesktop(e.target.checked)} />
+              Tombol WA memakai menu Bagikan Windows (pilih WhatsApp Desktop supaya PDF langsung terlampir). Matikan kalau memakai WhatsApp Web.
+            </label>
+          )}
 
           {lapBaris.length === 0 ? (
             <EmptyState label="Tidak ada data gaji untuk filter ini." />
