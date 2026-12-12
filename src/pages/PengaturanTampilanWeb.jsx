@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { entitasBacaSaatIni, kompresFotoProduk, sbUploadFoto } from "../lib/api";
 import { panggil } from "../lib/pesananWebApi";
+import { inputClass } from "../components/ui";
+import { JENIS_PROMO, MIN_GROSIR_DEFAULT, periksaPromo } from "../lib/promoWeb";
 
 const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-1.5";
 const MAKS_BANNER = 5;
 const MAKS_SPESIAL = 10;
 const MAKS_REKOM = 12;
 const MAKS_PROMO = 10;
+const MAKS_SKU_PROMO = 50;
 const idBaru = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const MEDSOS = [["instagram", "Instagram"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["shopee", "Shopee"]];
 
@@ -14,11 +17,41 @@ const MEDSOS = [["instagram", "Instagram"], ["tiktok", "TikTok"], ["facebook", "
 async function ambilKatalog(ent) {
   const hasil = [];
   for (let off = 0; off < 50000; off += 1000) {
-    const rows = await panggil(`sku_master?select=sku,nama,ecer,nonaktif,sku_stok!inner(stok)&sku_stok.entitas=eq.${encodeURIComponent(ent)}&sku_stok.stok=gt.0&order=sku&limit=1000&offset=${off}`);
+    const rows = await panggil(`sku_master?select=sku,nama,kategori,ecer,nonaktif,sku_stok!inner(stok)&sku_stok.entitas=eq.${encodeURIComponent(ent)}&sku_stok.stok=gt.0&order=sku&limit=1000&offset=${off}`);
     hasil.push(...rows);
     if (rows.length < 1000) break;
   }
   return hasil.filter((r) => !r.nonaktif && Number(r.ecer) > 0);
+}
+
+// Bentuk promo untuk form (teks untuk kolom angka) dan dari form ke bentuk simpanan.
+const promoKosong = () => ({ id: idBaru(), judul: "", isi: "", gambar: "", mulai: "", selesai: "", jenis: "info", aktif: true, nilai: "", minPcs: String(MIN_GROSIR_DEFAULT), cakupan: "semua", kategori: [], sku: [] });
+const promoDariDb = (p) => ({
+  ...promoKosong(),
+  id: p.id || idBaru(), judul: p.judul || "", isi: p.isi || "", gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "",
+  jenis: JENIS_PROMO.some(([k]) => k === p.jenis) ? p.jenis : "info", aktif: p.aktif !== false,
+  nilai: p.nilai ? String(p.nilai) : "", minPcs: String(p.minPcs || MIN_GROSIR_DEFAULT),
+  cakupan: ["kategori", "sku"].includes(p.cakupan) ? p.cakupan : "semua",
+  kategori: Array.isArray(p.kategori) ? p.kategori.map(String) : [], sku: Array.isArray(p.sku) ? p.sku.map(String) : [],
+});
+const angkaForm = (v) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+const rp = (n) => "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
+function promoUntukDb(p) {
+  const dasar = { id: p.id, judul: p.judul.trim(), isi: p.isi.trim(), gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "", jenis: p.jenis, aktif: p.aktif !== false };
+  if (p.jenis === "grosir") return { ...dasar, minPcs: Math.max(1, Math.floor(angkaForm(p.minPcs)) || MIN_GROSIR_DEFAULT) };
+  if (!["persen", "nominal", "khusus"].includes(p.jenis)) return dasar;
+  const cakupan = p.jenis === "khusus" ? "sku" : p.cakupan;
+  return { ...dasar, nilai: angkaForm(p.nilai), cakupan, kategori: cakupan === "kategori" ? p.kategori : [], sku: cakupan === "sku" ? p.sku : [] };
+}
+// Satu kalimat yang menjelaskan efek promo, supaya admin tidak salah paham.
+function ringkasPromo(p, namaKat) {
+  const n = angkaForm(p.nilai);
+  const untuk = p.cakupan === "kategori" ? `kategori ${p.kategori.map(namaKat).join(", ") || "(belum dipilih)"}` : p.cakupan === "sku" ? `${p.sku.length} SKU pilihan` : "semua barang";
+  if (p.jenis === "grosir") return `Beli minimal ${Math.max(1, Math.floor(angkaForm(p.minPcs)) || MIN_GROSIR_DEFAULT)} pcs (boleh campur barang): semua barang yang punya harga grosir memakai harga grosir.`;
+  if (p.jenis === "persen") return `Diskon ${n || 0}% dari harga ecer untuk ${untuk}.`;
+  if (p.jenis === "nominal") return `Potongan ${rp(n)} per pcs dari harga ecer untuk ${untuk}.`;
+  if (p.jenis === "khusus") return `Harga ${rp(n)} per pcs untuk ${p.sku.length} SKU pilihan.`;
+  return "Pengumuman saja, harga tidak berubah.";
 }
 
 function PilihSku({ judul, petunjuk, nilai, setNilai, katalog, maks }) {
@@ -58,6 +91,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
   const ent = entitasBacaSaatIni() || "OPS";
   const [f, setF] = useState(null);
   const [katalog, setKatalog] = useState([]);
+  const [labelKat, setLabelKat] = useState({});
   const [galat, setGalat] = useState("");
   const [proses, setProses] = useState(false);
 
@@ -65,16 +99,22 @@ export default function PengaturanTampilanWeb({ showToast }) {
     let batal = false;
     (async () => {
       try {
-        const [[row], kat] = await Promise.all([
+        const [[row], kat, masterKat] = await Promise.all([
           panggil(`toko_pembayaran?entitas=eq.${encodeURIComponent(ent)}&select=banner,spesial,rekomendasi,alamat,jam,medsos,tentang,promo`),
           ambilKatalog(ent),
+          panggil("master_data?select=kode,label,entitas&tipe=eq.kategori&limit=2000").catch(() => []),
         ]);
         if (batal) return;
         const arr = (v) => (Array.isArray(v) ? v : []);
         setKatalog(kat);
+        // Label kategori: yang khusus PT ini didahulukan, lalu yang umum; kalau tidak ada, pakai kodenya.
+        const lb = {};
+        arr(masterKat).forEach((m) => { if (m.entitas == null && !lb[m.kode]) lb[m.kode] = m.label; });
+        arr(masterKat).forEach((m) => { if (m.entitas === ent) lb[m.kode] = m.label; });
+        setLabelKat(lb);
         setF({
           banner: arr(row?.banner), spesial: arr(row?.spesial), rekomendasi: arr(row?.rekomendasi),
-          promo: arr(row?.promo).map((p) => ({ id: p.id || idBaru(), judul: p.judul || "", isi: p.isi || "", gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "" })),
+          promo: arr(row?.promo).map(promoDariDb),
           alamat: row?.alamat || "", jam: row?.jam || "", tentang: row?.tentang || "",
           medsos: { instagram: "", tiktok: "", facebook: "", shopee: "", ...(row?.medsos || {}) },
         });
@@ -97,6 +137,11 @@ export default function PengaturanTampilanWeb({ showToast }) {
   };
 
   const ubahPromo = (id, tambah) => setF((x) => ({ ...x, promo: x.promo.map((p) => (p.id === id ? { ...p, ...tambah } : p)) }));
+  const gantiJenis = (id, jenis) => ubahPromo(id, { jenis, cakupan: jenis === "khusus" ? "sku" : "semua" });
+  // Kategori yang punya barang tampil di web PT ini (kode + label), urut label.
+  const daftarKat = [...new Set(katalog.map((k) => k.kategori).filter(Boolean))].map((kode) => ({ kode, label: labelKat[kode] || kode })).sort((a, b) => a.label.localeCompare(b.label));
+  const namaKat = (kode) => labelKat[kode] || kode;
+  const adaGrosir = f ? f.promo.some((p) => p.jenis === "grosir") : false;
   const gambarPromo = async (id, e) => {
     const file = e.target.files?.[0]; e.target.value = "";
     if (!file) return;
@@ -108,13 +153,15 @@ export default function PengaturanTampilanWeb({ showToast }) {
   };
 
   const simpan = async () => {
-    if (f.promo.some((p) => !p.judul.trim())) return showToast?.("Isi judul promo, atau hapus promo yang kosong.", "err");
-    if (f.promo.some((p) => p.mulai && p.selesai && p.selesai < p.mulai)) return showToast?.("Tanggal selesai promo tidak boleh sebelum tanggal mulai.", "err");
+    for (const p of f.promo) {
+      const galatPromo = periksaPromo(promoUntukDb(p));
+      if (galatPromo) return showToast?.(galatPromo, "err");
+    }
     setProses(true);
     const medsos = Object.fromEntries(Object.entries(f.medsos).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
     const data = {
       banner: f.banner, spesial: f.spesial, rekomendasi: f.rekomendasi,
-      promo: f.promo.map((p) => ({ id: p.id, judul: p.judul.trim(), isi: p.isi.trim(), gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "" })),
+      promo: f.promo.map(promoUntukDb),
       alamat: f.alamat.trim() || null, jam: f.jam.trim() || null, tentang: f.tentang.trim() || null, medsos,
     };
     try {
@@ -151,15 +198,76 @@ export default function PengaturanTampilanWeb({ showToast }) {
 
       <section className="space-y-3">
         <div className="font-semibold">Promo <span className="font-normal">({f.promo.length}/{MAKS_PROMO})</span></div>
-        <p className="text-xs">Tampil di halaman Promo web selama tanggalnya berlaku (kosongkan tanggal kalau tanpa batas). Ini pengumuman saja: harga di web tidak berubah otomatis, harga grosir mulai 24 pcs tetap berlaku seperti biasa.</p>
+        <p className="text-xs">Tampil di halaman Promo web selama tanggalnya berlaku (kosongkan tanggal kalau tanpa batas). Jenis selain "Pengumuman saja" ikut mengubah harga di web dan di pesanan. Kalau beberapa promo berlaku bersamaan, tiap barang memakai harga yang paling murah (tidak ditumpuk). Diskon persen dan nominal dihitung dari harga ecer.</p>
+        {!adaGrosir && <p className="text-xs">Bawaan saat ini: beli {MIN_GROSIR_DEFAULT} pcs atau lebih (boleh campur barang) otomatis memakai harga grosir. Untuk mengubah jumlah minimalnya atau mematikannya, tambah promo berjenis "Harga grosir".</p>}
         {f.promo.map((p) => (
           <div key={p.id} className="rounded-xl border border-slate-500/40 p-3 space-y-2">
+            <div className="grid grid-cols-2 gap-2 items-end">
+              <label className="block">Jenis
+                <select value={p.jenis} onChange={(e) => gantiJenis(p.id, e.target.value)} className={inputClass}>
+                  {JENIS_PROMO.map(([k, nama]) => <option key={k} value={k}>{nama}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 pb-2">
+                <input type="checkbox" checked={p.aktif} onChange={(e) => ubahPromo(p.id, { aktif: e.target.checked })} className="accent-amber-500" /> Aktif
+              </label>
+            </div>
             <label className="block">Judul
               <input value={p.judul} onChange={(e) => ubahPromo(p.id, { judul: e.target.value })} className={KOLOM} />
             </label>
             <label className="block">Keterangan
               <textarea rows={3} value={p.isi} onChange={(e) => ubahPromo(p.id, { isi: e.target.value })} className={KOLOM} />
             </label>
+
+            {p.jenis === "grosir" && (
+              <label className="block">Minimal total pcs (boleh campur barang)
+                <input type="number" min="1" value={p.minPcs} onChange={(e) => ubahPromo(p.id, { minPcs: e.target.value })} className={KOLOM} />
+              </label>
+            )}
+            {p.jenis === "persen" && (
+              <label className="block">Diskon (%)
+                <input type="number" min="1" max="100" step="any" value={p.nilai} onChange={(e) => ubahPromo(p.id, { nilai: e.target.value })} className={KOLOM} placeholder="mis. 10" />
+              </label>
+            )}
+            {p.jenis === "nominal" && (
+              <label className="block">Potongan per pcs (Rp)
+                <input type="number" min="1" value={p.nilai} onChange={(e) => ubahPromo(p.id, { nilai: e.target.value })} className={KOLOM} placeholder="mis. 5000" />
+              </label>
+            )}
+            {p.jenis === "khusus" && (
+              <label className="block">Harga khusus per pcs (Rp)
+                <input type="number" min="1" value={p.nilai} onChange={(e) => ubahPromo(p.id, { nilai: e.target.value })} className={KOLOM} placeholder="mis. 45000" />
+              </label>
+            )}
+
+            {["persen", "nominal"].includes(p.jenis) && (
+              <label className="block">Berlaku untuk
+                <select value={p.cakupan} onChange={(e) => ubahPromo(p.id, { cakupan: e.target.value })} className={inputClass}>
+                  <option value="semua">Semua barang</option>
+                  <option value="kategori">Kategori tertentu</option>
+                  <option value="sku">SKU tertentu</option>
+                </select>
+              </label>
+            )}
+            {["persen", "nominal"].includes(p.jenis) && p.cakupan === "kategori" && (
+              <div className="space-y-1">
+                <div>Pilih kategori</div>
+                {daftarKat.length === 0 && <p className="text-xs">Belum ada barang berstok di web PT ini.</p>}
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {daftarKat.map((k) => (
+                    <label key={k.kode} className="flex items-center gap-1.5">
+                      <input type="checkbox" className="accent-amber-500" checked={p.kategori.includes(k.kode)}
+                        onChange={(e) => ubahPromo(p.id, { kategori: e.target.checked ? [...p.kategori, k.kode] : p.kategori.filter((x) => x !== k.kode) })} />
+                      {k.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            {(p.jenis === "khusus" || (["persen", "nominal"].includes(p.jenis) && p.cakupan === "sku")) && (
+              <PilihSku judul="SKU yang kena promo" petunjuk={p.jenis === "khusus" ? "Harga khusus berlaku untuk SKU yang dipilih saja." : ""} nilai={p.sku} setNilai={(v) => ubahPromo(p.id, { sku: v })} katalog={katalog} maks={MAKS_SKU_PROMO} />
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               <label className="block">Mulai<input type="date" value={p.mulai} onChange={(e) => ubahPromo(p.id, { mulai: e.target.value })} className={KOLOM} /></label>
               <label className="block">Selesai<input type="date" value={p.selesai} onChange={(e) => ubahPromo(p.id, { selesai: e.target.value })} className={KOLOM} /></label>
@@ -172,10 +280,11 @@ export default function PengaturanTampilanWeb({ showToast }) {
                 {p.gambar && <button type="button" onClick={() => ubahPromo(p.id, { gambar: "" })} className="text-red-500">Hapus gambar</button>}
               </div>
             </div>
+            <p className="text-xs">{ringkasPromo(p, namaKat)}{!p.aktif && " (sedang dimatikan)"}</p>
             <button type="button" onClick={() => setF((x) => ({ ...x, promo: x.promo.filter((y) => y.id !== p.id) }))} className="text-red-500">Hapus promo</button>
           </div>
         ))}
-        {f.promo.length < MAKS_PROMO && <button type="button" onClick={() => setF((x) => ({ ...x, promo: [...x.promo, { id: idBaru(), judul: "", isi: "", gambar: "", mulai: "", selesai: "" }] }))} className="rounded-lg border border-slate-500 px-3 py-1.5">+ Tambah promo</button>}
+        {f.promo.length < MAKS_PROMO && <button type="button" onClick={() => setF((x) => ({ ...x, promo: [...x.promo, promoKosong()] }))} className="rounded-lg border border-slate-500 px-3 py-1.5">+ Tambah promo</button>}
       </section>
 
       <section className="space-y-3">
