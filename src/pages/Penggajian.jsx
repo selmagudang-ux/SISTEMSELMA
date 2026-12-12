@@ -741,7 +741,19 @@ export default function Penggajian({ session, master, showToast }) {
   // Kirim slip gaji sebagai FILE PDF (bukan tautan) ke WhatsApp karyawan, satu per satu. Nomor dari Absensi > Data diri.
   //  - HP/tablet: lembar "Bagikan" terbuka dengan PDF sudah terlampir; pilih WhatsApp lalu kontaknya.
   //  - Komputer: PDF terunduh + WhatsApp Web terbuka dengan nomor & teks; lampirkan PDF-nya (klip > Dokumen) lalu kirim.
-  // Bukti transfer (kalau ada) ikut sebagai tautan di teks.
+  // Bukti transfer (foto/PDF) ikut sebagai FILE juga; yang gagal diambil dikirim sebagai tautan di teks.
+  const ambilBuktiSebagaiFile = async (url, i) => {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      const mime = blob.type || "image/jpeg";
+      const ext = mime.includes("pdf") ? "pdf" : mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : "jpg";
+      return new File([blob], `Bukti-Transfer-${i + 1}.${ext}`, { type: mime });
+    } catch {
+      return null;
+    }
+  };
   const kirimWaSlip = async (g) => {
     const kar = peta.get(g.karyawan_id);
     const n = normalisasiWa(kar?.no_hp);
@@ -753,12 +765,19 @@ export default function Penggajian({ session, master, showToast }) {
       const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
       const file = slipGajiSebagaiFile({ daftar: [{ gaji: g, karyawan: kar }], identitas: identitasGaji() });
       const komponen = KOMPONEN.filter((c) => angka(g[c.k]) > 0).map((c) => `- ${c.l}: ${fmtRp(g[c.k])}`);
-      const bukti = buktiGaji.get(g.id) || [];
+      const buktiUrls = buktiGaji.get(g.id) || [];
+      const buktiFile = [];
+      const bukti = []; // tautan bukti yang gagal diambil sebagai file
+      for (let i = 0; i < buktiUrls.length; i++) {
+        const f = await ambilBuktiSebagaiFile(buktiUrls[i], i);
+        if (f) buktiFile.push(f); else bukti.push(buktiUrls[i]);
+      }
+      const semuaFile = [file, ...buktiFile];
       const pesan = [
         "*SLIP GAJI*",
         identitasGaji().nama,
         "",
-        `Halo ${kar?.nama || ""}, berikut slip gaji kamu (file PDF terlampir).`,
+        `Halo ${kar?.nama || ""}, berikut slip gaji kamu (file PDF${buktiFile.length ? " dan bukti transfer" : ""} terlampir).`,
         `Periode: ${labelPeriode(g.periode)}`,
         ...(komponen.length ? ["", ...komponen] : []),
         "",
@@ -767,26 +786,30 @@ export default function Penggajian({ session, master, showToast }) {
         "",
         "Terima kasih.",
       ].join("\n");
-      if (sentuh && navigator.canShare?.({ files: [file] })) {
+      if (sentuh && navigator.canShare?.({ files: semuaFile })) {
         try {
-          await navigator.share({ files: [file], text: pesan });
+          await navigator.share({ files: semuaFile, text: pesan });
           return;
         } catch (e) {
           if (e?.name === "AbortError") return;
         }
       }
-      // Komputer: unduh PDF, lalu buka WhatsApp Web berisi nomor & teks.
-      const urlFile = URL.createObjectURL(file);
-      const a = document.createElement("a");
-      a.href = urlFile;
-      a.download = file.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(urlFile), 10000);
+      // Komputer: unduh PDF (+ foto bukti), lalu buka WhatsApp Web berisi nomor & teks.
+      semuaFile.forEach((f, idx) => {
+        setTimeout(() => {
+          const urlFile = URL.createObjectURL(f);
+          const a = document.createElement("a");
+          a.href = urlFile;
+          a.download = f.name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(urlFile), 10000);
+        }, idx * 400);
+      });
       const url = `https://wa.me/${n ? `62${n}` : ""}?text=${encodeURIComponent(pesan)}`;
       if (tab) tab.location.href = url; else window.open(url, "_blank");
       showToast?.(
         n
-          ? `PDF "${file.name}" terunduh. Di WhatsApp: klik ikon klip (+) > Dokumen, pilih file itu, lalu kirim.`
+          ? `${semuaFile.length} file terunduh (slip${buktiFile.length ? " + bukti transfer" : ""}). Di WhatsApp: klik ikon klip (+), pilih file-file itu (slip lewat Dokumen, foto lewat Foto), lalu kirim.`
           : `PDF terunduh. Nomor HP ${kar?.nama || "karyawan"} belum diisi (Absensi > Data diri): pilih kontaknya sendiri di WhatsApp, lalu lampirkan PDF-nya.`,
         n ? undefined : "err"
       );
