@@ -61,6 +61,101 @@ function grupDariSku(skus, produk, grup, maks) {
   return hasil;
 }
 
+// Tautan media sosial: boleh URL lengkap atau cukup nama akun. Hanya http(s) yang dipakai.
+const MEDSOS_DASAR = { instagram: ["Instagram", "https://instagram.com/"], tiktok: ["TikTok", "https://www.tiktok.com/@"], facebook: ["Facebook", "https://facebook.com/"], shopee: ["Shopee", "https://shopee.co.id/"] };
+function daftarMedsos(medsos) {
+  return Object.entries(MEDSOS_DASAR).map(([k, [label, dasar]]) => {
+    const t = String(medsos?.[k] || "").trim();
+    if (!t) return null;
+    let url = "";
+    if (/^https?:\/\//i.test(t)) url = t;
+    else if (/^www\./i.test(t)) url = `https://${t}`;
+    else if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) url = dasar + t.replace(/^@/, "").replace(/[^\w.-]/g, "");
+    return url ? { k, label, url } : null;
+  }).filter(Boolean);
+}
+const tglPanjang = (iso) => {
+  const [y, m, d] = String(iso || "").split("-").map(Number);
+  return y && m && d ? new Date(y, m - 1, d).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "";
+};
+const TAUTAN = "text-[#004aad] font-semibold underline";
+
+function HalamanPromo({ promo, onBelanja }) {
+  return (
+    <div className="space-y-4 pb-2">
+      <h2 className="font-bold text-lg">Promo</h2>
+      {promo.length === 0 ? <p className="text-center text-stone-500 py-12">Belum ada promo saat ini. Cek lagi nanti ya.</p> : promo.map((p) => (
+        <article key={p.id} className="rounded-2xl border border-stone-200 overflow-hidden">
+          {p.gambar && <img src={p.gambar} alt="" loading="lazy" className="w-full aspect-[16/7] object-cover bg-stone-100" />}
+          <div className="p-4 space-y-1">
+            <h3 className="font-bold">{p.judul}</h3>
+            {p.isi && <p className="text-sm text-stone-700 whitespace-pre-line">{p.isi}</p>}
+            {p.selesai && <p className="text-xs text-stone-500">Berlaku sampai {tglPanjang(p.selesai)}</p>}
+          </div>
+        </article>
+      ))}
+      <button onClick={onBelanja} className="w-full rounded-xl bg-[#004aad] text-white font-semibold py-3">Belanja sekarang</button>
+    </div>
+  );
+}
+
+function HalamanTentang({ nama, teks, onBelanja }) {
+  return (
+    <div className="space-y-3 pb-2 max-w-2xl">
+      <h2 className="font-bold text-lg">Tentang Kami</h2>
+      <p className="font-semibold">{nama}</p>
+      {teks ? <p className="text-sm text-stone-700 whitespace-pre-line">{teks}</p> : <p className="text-sm text-stone-500">Informasi tentang toko belum diisi.</p>}
+      <button onClick={onBelanja} className="rounded-xl bg-[#004aad] text-white font-semibold px-5 py-3">Lihat produk</button>
+    </div>
+  );
+}
+
+function HalamanKontak({ profil, info }) {
+  const medsos = daftarMedsos(info.medsos);
+  const kosong = !profil.wa && !info.alamat && !info.jam && medsos.length === 0;
+  return (
+    <div className="space-y-4 pb-2 max-w-2xl text-sm">
+      <h2 className="font-bold text-lg">Hubungi Kami</h2>
+      {kosong && <p className="text-stone-500">Informasi kontak belum diisi.</p>}
+      {info.alamat && <div><div className="font-semibold">Alamat</div><p className="text-stone-700 whitespace-pre-line">{info.alamat}</p></div>}
+      {info.jam && <div><div className="font-semibold">Jam operasional</div><p className="text-stone-700 whitespace-pre-line">{info.jam}</p></div>}
+      {profil.wa && <div><div className="font-semibold">WhatsApp</div><p className="text-stone-700">+{profil.wa}</p></div>}
+      {medsos.length > 0 && (
+        <div><div className="font-semibold">Media sosial</div>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">{medsos.map((m) => <li key={m.k}><a href={m.url} target="_blank" rel="noopener noreferrer" className={TAUTAN}>{m.label}</a></li>)}</ul>
+        </div>
+      )}
+      {profil.wa && <a href={`https://wa.me/${profil.wa}`} className="flex items-center justify-center gap-2 rounded-xl bg-[#004aad] text-white font-semibold py-3"><MessageCircle size={18} /> Chat WhatsApp</a>}
+    </div>
+  );
+}
+
+function FooterToko({ nama, info, wa, menu, pindah }) {
+  const medsos = daftarMedsos(info.medsos);
+  return (
+    <footer className="mt-10 bg-stone-900 text-stone-300 pt-8 pb-28">
+      <div className="max-w-6xl mx-auto px-4 grid gap-6 sm:grid-cols-3 text-sm">
+        <div>
+          <div className="font-bold text-white text-base">{nama}</div>
+          {info.tentang && <p className="mt-2 line-clamp-3 whitespace-pre-line">{info.tentang}</p>}
+        </div>
+        <div>
+          <div className="font-semibold text-white mb-2">Menu</div>
+          <ul className="space-y-1">{menu.map(([k, label]) => <li key={k}><button onClick={() => pindah(k)}>{label}</button></li>)}</ul>
+        </div>
+        <div className="space-y-2">
+          <div className="font-semibold text-white">Pelayanan Pelanggan</div>
+          {info.alamat && <p className="whitespace-pre-line">{info.alamat}</p>}
+          {info.jam && <p className="whitespace-pre-line">{info.jam}</p>}
+          {wa && <p><a href={`https://wa.me/${wa}`} className="underline">Chat kami di WhatsApp</a></p>}
+          {medsos.length > 0 && <p className="flex flex-wrap gap-x-3">{medsos.map((m) => <a key={m.k} href={m.url} target="_blank" rel="noopener noreferrer" className="underline">{m.label}</a>)}</p>}
+        </div>
+      </div>
+      <p className="max-w-6xl mx-auto px-4 mt-6 text-xs text-stone-500">© {new Date().getFullYear()} {nama}</p>
+    </footer>
+  );
+}
+
 // Banner Beranda: geser dengan jari (scroll-snap), pindah sendiri tiap beberapa detik kalau lebih dari satu.
 function Banner({ daftar }) {
   const ref = useRef(null);
@@ -101,7 +196,7 @@ export default function Toko() {
   const [kirim, setKirim] = useState({ proses: false, galat: "", hasil: null });
   const [kodePt, setKodePt] = useState("");
   const [halaman, setHalaman] = useState("beranda"); // beranda | produk
-  const [hiasan, setHiasan] = useState({ banner: [], spesial: [], rekomendasi: [] }); // pengaturan Tampilan Web dari admin
+  const [hiasan, setHiasan] = useState({ banner: [], spesial: [], rekomendasi: [], promo: [], alamat: "", jam: "", tentang: "", medsos: {} }); // pengaturan Tampilan Web dari admin
   const [laris, setLaris] = useState([]); // urutan SKU terlaris (web + grosir) dari fungsi produk_terlaris_web
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
@@ -125,7 +220,8 @@ export default function Toko() {
         };
         const [sku, tp, foto, larisSku] = await Promise.all([
           ambil(`sku_master?select=sku,kategori,subkategori,model,warna,ukuran,ecer,grosir,nama,nonaktif,sku_stok!inner(stok)&sku_stok.entitas=eq.${encodeURIComponent(kode)}&order=sku`),
-          ambil(`toko_pembayaran?select=wa,banner,spesial,rekomendasi&entitas=eq.${encodeURIComponent(kode)}`)
+          ambil(`toko_pembayaran?select=wa,banner,spesial,rekomendasi,promo,alamat,jam,tentang,medsos&entitas=eq.${encodeURIComponent(kode)}`)
+            .catch(() => ambil(`toko_pembayaran?select=wa,banner,spesial,rekomendasi&entitas=eq.${encodeURIComponent(kode)}`))
             .catch(() => ambil(`toko_pembayaran?select=wa&entitas=eq.${encodeURIComponent(kode)}`))
             .catch(() => []),
           ambil(`items?select=sku,foto_url,created_at&entitas=eq.${encodeURIComponent(kode)}&foto_url=not.is.null&order=created_at.desc`),
@@ -159,7 +255,12 @@ export default function Toko() {
         setLaris(Array.isArray(larisSku) ? larisSku : []);
         const h = tp?.[0] || {};
         const daftarArr = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
-        setHiasan({ banner: daftarArr(h.banner), spesial: daftarArr(h.spesial), rekomendasi: daftarArr(h.rekomendasi) });
+        setHiasan({
+          banner: daftarArr(h.banner), spesial: daftarArr(h.spesial), rekomendasi: daftarArr(h.rekomendasi),
+          promo: daftarArr(h.promo).filter((x) => x && x.judul),
+          alamat: String(h.alamat || "").trim(), jam: String(h.jam || "").trim(), tentang: String(h.tentang || "").trim(),
+          medsos: h.medsos && typeof h.medsos === "object" && !Array.isArray(h.medsos) ? h.medsos : {},
+        });
         document.title = namaStoreEntitas(set, kode);
         setStatus("siap");
       } catch {
@@ -200,7 +301,13 @@ export default function Toko() {
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a.slice(0, 8);
   }, [grup, produk, hiasan.rekomendasi]);
-  const lihatProduk = halaman === "produk" || cari.trim() !== "" || kategori !== "";
+  // Mencari atau memilih kategori selalu membawa ke daftar Produk; selain itu mengikuti menu yang dipilih.
+  const hal = cari.trim() !== "" || kategori !== "" ? "produk" : halaman;
+  const lihatProduk = hal === "produk";
+  const promoAktif = useMemo(() => {
+    const hari = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }); // YYYY-MM-DD menurut WIB
+    return hiasan.promo.filter((p) => (!p.mulai || p.mulai <= hari) && (!p.selesai || p.selesai >= hari));
+  }, [hiasan.promo]);
 
   // Jumlah tersimpan dibatasi stok terbaru.
   const jml = (p) => Math.min(p.stok, qty[p.sku] || 0);
@@ -238,6 +345,9 @@ export default function Toko() {
     `Alamat: ${pembeli.alamat.trim()}`,
     ...(pembeli.catatan.trim() ? [`Catatan: ${pembeli.catatan.trim()}`] : []),
   ].join("\n");
+
+  const MENU = [["beranda", "Beranda"], ["produk", "Produk"], ["promo", "Promo"], ["tentang", "Tentang Kami"], ["kontak", "Hubungi Kami"]];
+  const pindahHal = (k) => { setHalaman(k); setCari(""); setKategori(""); window.scrollTo({ top: 0 }); };
 
   // Kartu produk (satu grup varian), dipakai di Beranda dan di daftar Produk.
   const kartu = (g, kelas) => {
@@ -298,7 +408,7 @@ export default function Toko() {
   const fotoBesar = produkDibuka && (produkDibuka.isi.find((p) => p.sku === fotoSku)?.foto || produkDibuka.isi.find((p) => p.foto)?.foto);
 
   return (
-    <div className="min-h-screen bg-white text-stone-900 pb-28" style={{ colorScheme: "light" }}>
+    <div className="min-h-screen bg-white text-stone-900" style={{ colorScheme: "light" }}>
       <header className="bg-[#004aad] text-white">
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
           <h1 className="text-xl font-bold">{profil.nama}</h1>
@@ -313,14 +423,15 @@ export default function Toko() {
 
       <div className="sticky top-0 z-10 bg-white border-b border-stone-200">
         <div className="max-w-6xl mx-auto px-4 pt-2.5">
-          <div className="flex gap-5 text-sm font-semibold">
-            {[["beranda", "Beranda"], ["produk", "Produk"]].map(([k, label]) => {
-              const aktif = k === "produk" ? lihatProduk : !lihatProduk;
-              return <button key={k} onClick={() => { setHalaman(k); if (k === "beranda") { setCari(""); setKategori(""); } window.scrollTo({ top: 0 }); }} className={`pb-2 border-b-2 ${aktif ? "border-[#004aad] text-[#004aad]" : "border-transparent text-stone-500"}`}>{label}</button>;
-            })}
+          <div className="flex gap-5 text-sm font-semibold overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+            {MENU.map(([k, label]) => (
+              <button key={k} onClick={() => pindahHal(k)} className={`pb-2 border-b-2 whitespace-nowrap ${k === hal ? "border-[#004aad] text-[#004aad]" : "border-transparent text-stone-500"}`}>
+                {label}{k === "promo" && promoAktif.length > 0 && <span className="ml-1 rounded-full bg-red-500 text-white text-[10px] px-1.5 py-0.5 align-middle">{promoAktif.length}</span>}
+              </button>
+            ))}
           </div>
         </div>
-        <div className="max-w-6xl mx-auto px-4 pb-2.5">
+        {(hal === "beranda" || hal === "produk") && <div className="max-w-6xl mx-auto px-4 pb-2.5">
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
             <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari produk" className="w-full rounded-full bg-stone-100 text-stone-900 placeholder:text-stone-500 pl-9 pr-3 py-2.5 text-base" />
@@ -330,11 +441,14 @@ export default function Toko() {
               <button key={k || "semua"} onClick={() => { setKategori(k); setHalaman("produk"); }} className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm border ${kategori === k && (k || lihatProduk) ? "bg-stone-900 text-white border-stone-900" : "border-stone-300"}`}>{k || "Semua"}</button>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
 
       <main className="max-w-6xl mx-auto px-4 pt-3">
-        {!lihatProduk ? (
+        {hal === "promo" ? <HalamanPromo promo={promoAktif} onBelanja={() => pindahHal("produk")} />
+          : hal === "tentang" ? <HalamanTentang nama={profil.nama} teks={hiasan.tentang} onBelanja={() => pindahHal("produk")} />
+          : hal === "kontak" ? <HalamanKontak profil={profil} info={hiasan} />
+          : hal === "beranda" ? (
           <div className="space-y-6">
             {hiasan.banner.length > 0 ? <Banner daftar={hiasan.banner} /> : (
               <section className="rounded-2xl bg-gradient-to-br from-[#004aad] to-[#2a7de1] text-white p-5">
@@ -373,6 +487,8 @@ export default function Toko() {
           </>
         )}
       </main>
+
+      <FooterToko nama={profil.nama} info={hiasan} wa={profil.wa} menu={MENU} pindah={pindahHal} />
 
       {totalPcs > 0 && !buka && (
         <div className="fixed bottom-0 inset-x-0 bg-white border-t border-stone-200 px-4 py-3">

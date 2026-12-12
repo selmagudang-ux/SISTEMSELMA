@@ -6,6 +6,8 @@ const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-
 const MAKS_BANNER = 5;
 const MAKS_SPESIAL = 10;
 const MAKS_REKOM = 12;
+const MAKS_PROMO = 10;
+const idBaru = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const MEDSOS = [["instagram", "Instagram"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["shopee", "Shopee"]];
 
 // Daftar SKU yang tampil di web jualan PT ini (aktif, ada stok, harga ecer terisi) — sama dengan syarat di pages/Toko.jsx.
@@ -64,7 +66,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
     (async () => {
       try {
         const [[row], kat] = await Promise.all([
-          panggil(`toko_pembayaran?entitas=eq.${encodeURIComponent(ent)}&select=banner,spesial,rekomendasi,alamat,jam,medsos,tentang`),
+          panggil(`toko_pembayaran?entitas=eq.${encodeURIComponent(ent)}&select=banner,spesial,rekomendasi,alamat,jam,medsos,tentang,promo`),
           ambilKatalog(ent),
         ]);
         if (batal) return;
@@ -72,6 +74,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
         setKatalog(kat);
         setF({
           banner: arr(row?.banner), spesial: arr(row?.spesial), rekomendasi: arr(row?.rekomendasi),
+          promo: arr(row?.promo).map((p) => ({ id: p.id || idBaru(), judul: p.judul || "", isi: p.isi || "", gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "" })),
           alamat: row?.alamat || "", jam: row?.jam || "", tentang: row?.tentang || "",
           medsos: { instagram: "", tiktok: "", facebook: "", shopee: "", ...(row?.medsos || {}) },
         });
@@ -93,11 +96,25 @@ export default function PengaturanTampilanWeb({ showToast }) {
     } catch (er) { showToast?.(er.message, "err"); } finally { setProses(false); }
   };
 
+  const ubahPromo = (id, tambah) => setF((x) => ({ ...x, promo: x.promo.map((p) => (p.id === id ? { ...p, ...tambah } : p)) }));
+  const gambarPromo = async (id, e) => {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file) return;
+    setProses(true);
+    try {
+      const kecil = await kompresFotoProduk(file, { maxDim: 1400, quality: 0.8 });
+      ubahPromo(id, { gambar: await sbUploadFoto(kecil, `promo-web-${Date.now()}.jpg`) });
+    } catch (er) { showToast?.(er.message, "err"); } finally { setProses(false); }
+  };
+
   const simpan = async () => {
+    if (f.promo.some((p) => !p.judul.trim())) return showToast?.("Isi judul promo, atau hapus promo yang kosong.", "err");
+    if (f.promo.some((p) => p.mulai && p.selesai && p.selesai < p.mulai)) return showToast?.("Tanggal selesai promo tidak boleh sebelum tanggal mulai.", "err");
     setProses(true);
     const medsos = Object.fromEntries(Object.entries(f.medsos).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
     const data = {
       banner: f.banner, spesial: f.spesial, rekomendasi: f.rekomendasi,
+      promo: f.promo.map((p) => ({ id: p.id, judul: p.judul.trim(), isi: p.isi.trim(), gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "" })),
       alamat: f.alamat.trim() || null, jam: f.jam.trim() || null, tentang: f.tentang.trim() || null, medsos,
     };
     try {
@@ -131,6 +148,35 @@ export default function PengaturanTampilanWeb({ showToast }) {
 
       <PilihSku judul="Produk Spesial" petunjuk="Tampil paling atas di Beranda. Beberapa SKU dari model yang sama digabung jadi satu kartu." nilai={f.spesial} setNilai={(v) => set("spesial", v)} katalog={katalog} maks={MAKS_SPESIAL} />
       <PilihSku judul="Produk Rekomendasi" petunjuk="Kalau kosong, web memilih acak dari barang yang punya foto." nilai={f.rekomendasi} setNilai={(v) => set("rekomendasi", v)} katalog={katalog} maks={MAKS_REKOM} />
+
+      <section className="space-y-3">
+        <div className="font-semibold">Promo <span className="font-normal">({f.promo.length}/{MAKS_PROMO})</span></div>
+        <p className="text-xs">Tampil di halaman Promo web selama tanggalnya berlaku (kosongkan tanggal kalau tanpa batas). Ini pengumuman saja: harga di web tidak berubah otomatis, harga grosir mulai 24 pcs tetap berlaku seperti biasa.</p>
+        {f.promo.map((p) => (
+          <div key={p.id} className="rounded-xl border border-slate-500/40 p-3 space-y-2">
+            <label className="block">Judul
+              <input value={p.judul} onChange={(e) => ubahPromo(p.id, { judul: e.target.value })} className={KOLOM} />
+            </label>
+            <label className="block">Keterangan
+              <textarea rows={3} value={p.isi} onChange={(e) => ubahPromo(p.id, { isi: e.target.value })} className={KOLOM} />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">Mulai<input type="date" value={p.mulai} onChange={(e) => ubahPromo(p.id, { mulai: e.target.value })} className={KOLOM} /></label>
+              <label className="block">Selesai<input type="date" value={p.selesai} onChange={(e) => ubahPromo(p.id, { selesai: e.target.value })} className={KOLOM} /></label>
+            </div>
+            <div className="space-y-1">
+              <div>Gambar (boleh kosong)</div>
+              {p.gambar && <img src={p.gambar} alt="" className="w-40 aspect-[16/7] object-cover rounded-lg bg-white" />}
+              <div className="flex items-center gap-3">
+                <input type="file" accept="image/*" disabled={proses} onChange={(e) => gambarPromo(p.id, e)} />
+                {p.gambar && <button type="button" onClick={() => ubahPromo(p.id, { gambar: "" })} className="text-red-500">Hapus gambar</button>}
+              </div>
+            </div>
+            <button type="button" onClick={() => setF((x) => ({ ...x, promo: x.promo.filter((y) => y.id !== p.id) }))} className="text-red-500">Hapus promo</button>
+          </div>
+        ))}
+        {f.promo.length < MAKS_PROMO && <button type="button" onClick={() => setF((x) => ({ ...x, promo: [...x.promo, { id: idBaru(), judul: "", isi: "", gambar: "", mulai: "", selesai: "" }] }))} className="rounded-lg border border-slate-500 px-3 py-1.5">+ Tambah promo</button>}
+      </section>
 
       <section className="space-y-3">
         <div className="font-semibold">Info toko <span className="font-normal">(dipakai di halaman Tentang Kami, Hubungi Kami, dan footer)</span></div>
