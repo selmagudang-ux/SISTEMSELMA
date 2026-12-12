@@ -741,18 +741,26 @@ export default function Penggajian({ session, master, showToast }) {
   // Kirim slip gaji sebagai FILE PDF (bukan tautan) ke WhatsApp karyawan, satu per satu. Nomor dari Absensi > Data diri.
   //  - HP/tablet: lembar "Bagikan" terbuka dengan PDF sudah terlampir; pilih WhatsApp lalu kontaknya.
   //  - Komputer: PDF terunduh + WhatsApp Web terbuka dengan nomor & teks; lampirkan PDF-nya (klip > Dokumen) lalu kirim.
-  // Bukti transfer (foto/PDF) ikut sebagai FILE juga; yang gagal diambil dikirim sebagai tautan di teks.
-  const ambilBuktiSebagaiFile = async (url, i) => {
-    try {
-      const res = await fetch(url, { cache: "no-store" });
-      if (!res.ok) return null;
-      const blob = await res.blob();
-      const mime = blob.type || "image/jpeg";
-      const ext = mime.includes("pdf") ? "pdf" : mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : "jpg";
-      return new File([blob], `Bukti-Transfer-${i + 1}.${ext}`, { type: mime });
-    } catch {
-      return null;
-    }
+  // Slip + bukti transfer digabung jadi SATU file PDF (slip di halaman pertama, bukti di halaman berikutnya),
+  // jadi cukup satu lampiran di WhatsApp. Bukti yang gagal diambil/digabung dikirim sebagai tautan di teks.
+  const ambilBuktiUntukGabung = async (url) => {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(`kode ${res.status}`);
+    const blob = await res.blob();
+    if (blob.type === "application/pdf" || urlAdalahPdf(url)) return { jenis: "pdf", buf: await blob.arrayBuffer() };
+    // Foto apa pun (JPG/PNG/WebP/HEIC) dijadikan JPEG supaya pasti bisa disisipkan ke PDF.
+    const bmp = await createImageBitmap(blob);
+    const skala = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * skala);
+    c.height = Math.round(bmp.height * skala);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    const jpg = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+    if (!jpg) throw new Error("gagal mengolah gambar");
+    return { jenis: "gambar", tipe: "image/jpeg", buf: await jpg.arrayBuffer() };
   };
   const kirimWaSlip = async (g) => {
     const kar = peta.get(g.karyawan_id);
@@ -766,18 +774,24 @@ export default function Penggajian({ session, master, showToast }) {
       const file = slipGajiSebagaiFile({ daftar: [{ gaji: g, karyawan: kar }], identitas: identitasGaji() });
       const komponen = KOMPONEN.filter((c) => angka(g[c.k]) > 0).map((c) => `- ${c.l}: ${fmtRp(g[c.k])}`);
       const buktiUrls = buktiGaji.get(g.id) || [];
-      const buktiFile = [];
-      const bukti = []; // tautan bukti yang gagal diambil sebagai file
-      for (let i = 0; i < buktiUrls.length; i++) {
-        const f = await ambilBuktiSebagaiFile(buktiUrls[i], i);
-        if (f) buktiFile.push(f); else bukti.push(buktiUrls[i]);
+      const bagian = [{ jenis: "pdf", buf: await file.arrayBuffer() }];
+      const bukti = []; // tautan bukti yang gagal digabung
+      for (const u of buktiUrls) {
+        try { bagian.push(await ambilBuktiUntukGabung(u)); } catch { bukti.push(u); }
       }
-      const semuaFile = [file, ...buktiFile];
+      let fileKirim = file;
+      if (bagian.length > 1) {
+        const { gabungBuktiJadiPdf } = await import("../lib/bukti");
+        const bytes = await gabungBuktiJadiPdf(bagian);
+        fileKirim = new File([bytes], file.name.replace(/\.pdf$/i, "") + "-dan-bukti.pdf", { type: "application/pdf" });
+      }
+      const semuaFile = [fileKirim];
+      const jmlBukti = bagian.length - 1;
       const pesan = [
         "*SLIP GAJI*",
         identitasGaji().nama,
         "",
-        `Halo ${kar?.nama || ""}, berikut slip gaji kamu (file PDF${buktiFile.length ? " dan bukti transfer" : ""} terlampir).`,
+        `Halo ${kar?.nama || ""}, berikut slip gaji kamu (file PDF${jmlBukti ? ", termasuk bukti transfer," : ""} terlampir).`,
         `Periode: ${labelPeriode(g.periode)}`,
         ...(komponen.length ? ["", ...komponen] : []),
         "",
@@ -809,7 +823,7 @@ export default function Penggajian({ session, master, showToast }) {
       if (tab) tab.location.href = url; else window.open(url, "_blank");
       showToast?.(
         n
-          ? `${semuaFile.length} file terunduh (slip${buktiFile.length ? " + bukti transfer" : ""}). Di WhatsApp: klik ikon klip (+), pilih file-file itu (slip lewat Dokumen, foto lewat Foto), lalu kirim.`
+          ? `PDF "${fileKirim.name}" terunduh${jmlBukti ? " (slip + bukti transfer jadi satu)" : ""}. Di WhatsApp: klik ikon klip (+) > Dokumen, pilih file itu, lalu kirim.`
           : `PDF terunduh. Nomor HP ${kar?.nama || "karyawan"} belum diisi (Absensi > Data diri): pilih kontaknya sendiri di WhatsApp, lalu lampirkan PDF-nya.`,
         n ? undefined : "err"
       );
