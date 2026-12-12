@@ -363,6 +363,7 @@ export const NAV = [
             children: [
               { key: "pesanan", label: "Pesanan" },
               { key: "pengaturan", label: "Pengaturan" },
+              { key: "tampilan", label: "Tampilan Web" },
             ],
           },
         ],

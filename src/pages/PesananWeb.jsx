@@ -4,6 +4,7 @@ import { panggil } from "../lib/pesananWebApi";
 import { getSession } from "../lib/auth";
 import { bisa } from "../lib/constants";
 import PengaturanPesananWeb from "./PengaturanPesananWeb";
+import PengaturanTampilanWeb from "./PengaturanTampilanWeb";
 
 // Alamat web jualan publik; dipakai di tautan tagihan yang dikirim ke pembeli.
 const TOKO_ORIGIN = "https://selmastore.vercel.app";
@@ -16,6 +17,7 @@ const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-
 
 export default function PesananWeb({ showToast, sub = "pesanan" }) {
   if (sub === "pengaturan") return <PengaturanPesananWeb showToast={showToast} />;
+  if (sub === "tampilan") return <PengaturanTampilanWeb showToast={showToast} />;
   return <DaftarPesanan showToast={showToast} />;
 }
 

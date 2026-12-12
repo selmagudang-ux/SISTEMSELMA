@@ -1,6 +1,6 @@
 import BayarPesanan from "../components/BayarPesanan";
 import LacakPesanan from "../components/LacakPesanan";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList } from "lucide-react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
 
@@ -49,6 +49,45 @@ function tanpaDobel(bagian) {
   return b.filter((x, i) => !(i + 1 < b.length && `${b[i + 1]} `.toUpperCase().startsWith(`${x} `.toUpperCase())));
 }
 
+// Urutan SKU -> kartu (satu kartu per model/grup varian), hanya yang masih ada di katalog.
+function grupDariSku(skus, produk, grup, maks) {
+  const hasil = [], ada = new Set();
+  for (const sku of skus || []) {
+    const p = produk.find((x) => x.sku === sku);
+    const g = p && grup.find((x) => x.key === p.key);
+    if (g && !ada.has(g.key)) { ada.add(g.key); hasil.push(g); }
+    if (hasil.length >= maks) break;
+  }
+  return hasil;
+}
+
+// Banner Beranda: geser dengan jari (scroll-snap), pindah sendiri tiap beberapa detik kalau lebih dari satu.
+function Banner({ daftar }) {
+  const ref = useRef(null);
+  const [no, setNo] = useState(0);
+  useEffect(() => {
+    if (daftar.length < 2 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const t = setInterval(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.scrollTo({ left: ((Math.round(el.scrollLeft / el.clientWidth) + 1) % daftar.length) * el.clientWidth, behavior: "smooth" });
+    }, 4500);
+    return () => clearInterval(t);
+  }, [daftar.length]);
+  return (
+    <div className="relative">
+      <div ref={ref} onScroll={(e) => setNo(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))} className="flex overflow-x-auto snap-x snap-mandatory rounded-2xl bg-stone-100" style={{ scrollbarWidth: "none" }}>
+        {daftar.map((u, i) => <img key={u} src={u} alt={`Banner ${i + 1}`} className="w-full shrink-0 snap-center aspect-[16/7] object-cover" />)}
+      </div>
+      {daftar.length > 1 && (
+        <div className="absolute bottom-2 inset-x-0 flex justify-center gap-1.5">
+          {daftar.map((u, i) => <span key={u} className={`h-1.5 rounded-full ${i === no ? "w-4 bg-white" : "w-1.5 bg-white/60"}`} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Toko() {
   const kodeUrl = decodeURIComponent((window.location.pathname.match(/^\/toko\/([^/]+)/) || [])[1] || "");
   const [status, setStatus] = useState("memuat"); // memuat | siap | tidak-ada | gagal
@@ -62,6 +101,7 @@ export default function Toko() {
   const [kirim, setKirim] = useState({ proses: false, galat: "", hasil: null });
   const [kodePt, setKodePt] = useState("");
   const [halaman, setHalaman] = useState("beranda"); // beranda | produk
+  const [hiasan, setHiasan] = useState({ banner: [], spesial: [], rekomendasi: [] }); // pengaturan Tampilan Web dari admin
   const [laris, setLaris] = useState([]); // urutan SKU terlaris (web + grosir) dari fungsi produk_terlaris_web
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
@@ -85,7 +125,9 @@ export default function Toko() {
         };
         const [sku, tp, foto, larisSku] = await Promise.all([
           ambil(`sku_master?select=sku,kategori,subkategori,model,warna,ukuran,ecer,grosir,nama,nonaktif,sku_stok!inner(stok)&sku_stok.entitas=eq.${encodeURIComponent(kode)}&order=sku`),
-          ambil(`toko_pembayaran?select=wa&entitas=eq.${encodeURIComponent(kode)}`).catch(() => []),
+          ambil(`toko_pembayaran?select=wa,banner,spesial,rekomendasi&entitas=eq.${encodeURIComponent(kode)}`)
+            .catch(() => ambil(`toko_pembayaran?select=wa&entitas=eq.${encodeURIComponent(kode)}`))
+            .catch(() => []),
           ambil(`items?select=sku,foto_url,created_at&entitas=eq.${encodeURIComponent(kode)}&foto_url=not.is.null&order=created_at.desc`),
           fetch(`${SUPABASE_URL}/rest/v1/rpc/produk_terlaris_web`, {
             method: "POST",
@@ -115,6 +157,9 @@ export default function Toko() {
         setProfil({ nama: namaStoreEntitas(set, kode) || namaUsahaEntitas(set, kode), wa: nomorWa(tp?.[0]?.wa) || nomorWa(pengaturanEntitas(set, kode).telepon) });
         setProduk(daftar);
         setLaris(Array.isArray(larisSku) ? larisSku : []);
+        const h = tp?.[0] || {};
+        const daftarArr = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
+        setHiasan({ banner: daftarArr(h.banner), spesial: daftarArr(h.spesial), rekomendasi: daftarArr(h.rekomendasi) });
         document.title = namaStoreEntitas(set, kode);
         setStatus("siap");
       } catch {
@@ -146,21 +191,15 @@ export default function Toko() {
     .filter((x) => x.t)
     .sort((a, b) => b.t.localeCompare(a.t))
     .slice(0, 10).map((x) => x.g), [grup]);
-  const grupLaris = useMemo(() => {
-    const hasil = [], ada = new Set();
-    for (const sku of laris) {
-      const p = produk.find((x) => x.sku === sku);
-      const g = p && grup.find((x) => x.key === p.key);
-      if (g && !ada.has(g.key)) { ada.add(g.key); hasil.push(g); }
-      if (hasil.length >= 10) break;
-    }
-    return hasil;
-  }, [laris, produk, grup]);
+  const grupLaris = useMemo(() => grupDariSku(laris, produk, grup, 10), [laris, produk, grup]);
+  const grupSpesial = useMemo(() => grupDariSku(hiasan.spesial, produk, grup, 10), [hiasan.spesial, produk, grup]);
   const grupRekom = useMemo(() => {
+    const pilihan = grupDariSku(hiasan.rekomendasi, produk, grup, 12);
+    if (pilihan.length > 0) return pilihan; // pilihan admin; kosong -> acak
     const a = grup.filter((g) => g.isi.some((p) => p.foto));
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a.slice(0, 8);
-  }, [grup]);
+  }, [grup, produk, hiasan.rekomendasi]);
   const lihatProduk = halaman === "produk" || cari.trim() !== "" || kategori !== "";
 
   // Jumlah tersimpan dibatasi stok terbaru.
@@ -297,12 +336,14 @@ export default function Toko() {
       <main className="max-w-6xl mx-auto px-4 pt-3">
         {!lihatProduk ? (
           <div className="space-y-6">
-            <section className="rounded-2xl bg-gradient-to-br from-[#004aad] to-[#2a7de1] text-white p-5">
-              <h2 className="text-xl font-bold">{profil.nama}</h2>
-              <p className="text-sm mt-1 opacity-90">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
-              <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[#004aad] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
-            </section>
-            {[["Produk Terbaru", grupBaru], ["Produk Terlaris", grupLaris]].map(([judul, isi]) => isi.length > 0 && (
+            {hiasan.banner.length > 0 ? <Banner daftar={hiasan.banner} /> : (
+              <section className="rounded-2xl bg-gradient-to-br from-[#004aad] to-[#2a7de1] text-white p-5">
+                <h2 className="text-xl font-bold">{profil.nama}</h2>
+                <p className="text-sm mt-1 opacity-90">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
+                <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[#004aad] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
+              </section>
+            )}
+            {[["Produk Spesial", grupSpesial], ["Produk Terbaru", grupBaru], ["Produk Terlaris", grupLaris]].map(([judul, isi]) => isi.length > 0 && (
               <section key={judul}>
                 <div className="flex items-baseline justify-between mb-2">
                   <h2 className="font-bold text-lg">{judul}</h2>
