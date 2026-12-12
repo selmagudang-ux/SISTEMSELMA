@@ -61,6 +61,8 @@ export default function Toko() {
   const [fotoSku, setFotoSku] = useState(null);
   const [kirim, setKirim] = useState({ proses: false, galat: "", hasil: null });
   const [kodePt, setKodePt] = useState("");
+  const [halaman, setHalaman] = useState("beranda"); // beranda | produk
+  const [laris, setLaris] = useState([]); // urutan SKU terlaris (web + grosir) dari fungsi produk_terlaris_web
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
 
@@ -81,13 +83,19 @@ export default function Toko() {
           const cocok = master.filter((m) => m.tipe === tipe && m.kode === k);
           return (cocok.find((m) => m.entitas === kode) || cocok.find((m) => m.entitas == null) || cocok[0])?.label || k;
         };
-        const [sku, tp, foto] = await Promise.all([
+        const [sku, tp, foto, larisSku] = await Promise.all([
           ambil(`sku_master?select=sku,kategori,subkategori,model,warna,ukuran,ecer,grosir,nama,nonaktif,sku_stok!inner(stok)&sku_stok.entitas=eq.${encodeURIComponent(kode)}&order=sku`),
           ambil(`toko_pembayaran?select=wa&entitas=eq.${encodeURIComponent(kode)}`).catch(() => []),
           ambil(`items?select=sku,foto_url,created_at&entitas=eq.${encodeURIComponent(kode)}&foto_url=not.is.null&order=created_at.desc`),
+          fetch(`${SUPABASE_URL}/rest/v1/rpc/produk_terlaris_web`, {
+            method: "POST",
+            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ p_entitas: kode }),
+          }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
         ]);
         const fotoPer = new Map();
-        foto.forEach((f) => { if (!fotoPer.has(f.sku)) fotoPer.set(f.sku, f.foto_url); });
+        const tglPer = new Map(); // tanggal foto terbaru per SKU, dipakai untuk blok Produk Terbaru
+        foto.forEach((f) => { if (!fotoPer.has(f.sku)) { fotoPer.set(f.sku, f.foto_url); tglPer.set(f.sku, f.created_at || ""); } });
         const daftar = sku
           .map((s) => {
             const st = Array.isArray(s.sku_stok) ? s.sku_stok[0] : s.sku_stok;
@@ -100,12 +108,13 @@ export default function Toko() {
             const sub = lbl("subkategori", s.subkategori);
             const judul = namaKhusus || tanpaDobel([katLabel, sub, s.model]).join(" ") || nama;
             const key = namaKhusus ? `n|${namaKhusus}` : s.subkategori || s.model ? [s.kategori, s.subkategori, s.model].join("|") : s.sku;
-            return { sku: s.sku, key, judul, varian, nama, kategori: katLabel, ecer: Number(s.ecer) || 0, grosir: Number(s.grosir) || 0, stok, foto: fotoPer.get(s.sku) || null, nonaktif: !!s.nonaktif };
+            return { sku: s.sku, key, judul, varian, nama, kategori: katLabel, ecer: Number(s.ecer) || 0, grosir: Number(s.grosir) || 0, stok, foto: fotoPer.get(s.sku) || null, tgl: tglPer.get(s.sku) || "", nonaktif: !!s.nonaktif };
           })
           .filter((p) => !p.nonaktif && p.stok > 0 && p.ecer > 0);
         if (batal) return;
         setProfil({ nama: namaStoreEntitas(set, kode) || namaUsahaEntitas(set, kode), wa: nomorWa(tp?.[0]?.wa) || nomorWa(pengaturanEntitas(set, kode).telepon) });
         setProduk(daftar);
+        setLaris(Array.isArray(larisSku) ? larisSku : []);
         document.title = namaStoreEntitas(set, kode);
         setStatus("siap");
       } catch {
@@ -129,6 +138,30 @@ export default function Toko() {
     const q = cari.trim().toLowerCase();
     return grup.filter((g) => (!kategori || g.kategori === kategori) && (!q || g.isi.some((p) => `${g.judul} ${p.nama} ${p.sku}`.toLowerCase().includes(q))));
   }, [grup, cari, kategori]);
+
+  // Blok Beranda. Terbaru = foto barang paling baru ditambahkan; Terlaris = urutan dari database
+  // (pesanan web + grosir, 90 hari terakhir); Rekomendasi = acak dari barang yang punya foto.
+  const grupBaru = useMemo(() => grup
+    .map((g) => ({ g, t: g.isi.reduce((m, p) => (p.tgl > m ? p.tgl : m), "") }))
+    .filter((x) => x.t)
+    .sort((a, b) => b.t.localeCompare(a.t))
+    .slice(0, 10).map((x) => x.g), [grup]);
+  const grupLaris = useMemo(() => {
+    const hasil = [], ada = new Set();
+    for (const sku of laris) {
+      const p = produk.find((x) => x.sku === sku);
+      const g = p && grup.find((x) => x.key === p.key);
+      if (g && !ada.has(g.key)) { ada.add(g.key); hasil.push(g); }
+      if (hasil.length >= 10) break;
+    }
+    return hasil;
+  }, [laris, produk, grup]);
+  const grupRekom = useMemo(() => {
+    const a = grup.filter((g) => g.isi.some((p) => p.foto));
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a.slice(0, 8);
+  }, [grup]);
+  const lihatProduk = halaman === "produk" || cari.trim() !== "" || kategori !== "";
 
   // Jumlah tersimpan dibatasi stok terbaru.
   const jml = (p) => Math.min(p.stok, qty[p.sku] || 0);
@@ -166,6 +199,24 @@ export default function Toko() {
     `Alamat: ${pembeli.alamat.trim()}`,
     ...(pembeli.catatan.trim() ? [`Catatan: ${pembeli.catatan.trim()}`] : []),
   ].join("\n");
+
+  // Kartu produk (satu grup varian), dipakai di Beranda dan di daftar Produk.
+  const kartu = (g, kelas) => {
+    const foto = g.isi.find((p) => p.foto)?.foto;
+    const termurah = Math.min(...g.isi.map(harga));
+    const dipilih = g.isi.reduce((n, p) => n + jml(p), 0);
+    return (
+      <button key={g.key} onClick={() => { setBuka(g.key); setFotoSku(null); }} className={`text-left ${kelas}`}>
+        <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
+          {foto ? <img src={foto} alt="" loading="lazy" className="w-full h-full object-cover" /> : <ShoppingBag className="text-stone-300" size={32} />}
+          {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[#004aad] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
+        </div>
+        <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
+        <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}</div>
+        {g.isi.length > 1 && <div className="text-xs text-stone-500">{g.isi.length} varian</div>}
+      </button>
+    );
+  };
 
   const produkDibuka = grup.find((g) => g.key === buka);
 
@@ -222,42 +273,63 @@ export default function Toko() {
       </header>
 
       <div className="sticky top-0 z-10 bg-white border-b border-stone-200">
-        <div className="max-w-6xl mx-auto px-4 py-2.5">
+        <div className="max-w-6xl mx-auto px-4 pt-2.5">
+          <div className="flex gap-5 text-sm font-semibold">
+            {[["beranda", "Beranda"], ["produk", "Produk"]].map(([k, label]) => {
+              const aktif = k === "produk" ? lihatProduk : !lihatProduk;
+              return <button key={k} onClick={() => { setHalaman(k); if (k === "beranda") { setCari(""); setKategori(""); } window.scrollTo({ top: 0 }); }} className={`pb-2 border-b-2 ${aktif ? "border-[#004aad] text-[#004aad]" : "border-transparent text-stone-500"}`}>{label}</button>;
+            })}
+          </div>
+        </div>
+        <div className="max-w-6xl mx-auto px-4 pb-2.5">
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
             <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari produk" className="w-full rounded-full bg-stone-100 text-stone-900 placeholder:text-stone-500 pl-9 pr-3 py-2.5 text-base" />
           </div>
           <div className="flex gap-2 overflow-x-auto pt-2">
             {["", ...kategoriList].map((k) => (
-              <button key={k || "semua"} onClick={() => setKategori(k)} className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm border ${kategori === k ? "bg-stone-900 text-white border-stone-900" : "border-stone-300"}`}>{k || "Semua"}</button>
+              <button key={k || "semua"} onClick={() => { setKategori(k); setHalaman("produk"); }} className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm border ${kategori === k && (k || lihatProduk) ? "bg-stone-900 text-white border-stone-900" : "border-stone-300"}`}>{k || "Semua"}</button>
             ))}
           </div>
         </div>
       </div>
 
       <main className="max-w-6xl mx-auto px-4 pt-3">
-        <p className="text-sm text-stone-600 mb-3">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
-        {tampil.length === 0 ? (
-          <p className="text-center text-stone-500 py-16">Produk tidak ditemukan. Coba kata atau kategori lain.</p>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5">
-            {tampil.map((g) => {
-              const foto = g.isi.find((p) => p.foto)?.foto;
-              const termurah = Math.min(...g.isi.map(harga));
-              const dipilih = g.isi.reduce((n, p) => n + jml(p), 0);
-              return (
-                <button key={g.key} onClick={() => { setBuka(g.key); setFotoSku(null); }} className="text-left">
-                  <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
-                    {foto ? <img src={foto} alt="" loading="lazy" className="w-full h-full object-cover" /> : <ShoppingBag className="text-stone-300" size={32} />}
-                    {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[#004aad] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
-                  </div>
-                  <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
-                  <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}</div>
-                  {g.isi.length > 1 && <div className="text-xs text-stone-500">{g.isi.length} varian</div>}
-                </button>
-              );
-            })}
+        {!lihatProduk ? (
+          <div className="space-y-6">
+            <section className="rounded-2xl bg-gradient-to-br from-[#004aad] to-[#2a7de1] text-white p-5">
+              <h2 className="text-xl font-bold">{profil.nama}</h2>
+              <p className="text-sm mt-1 opacity-90">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
+              <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[#004aad] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
+            </section>
+            {[["Produk Terbaru", grupBaru], ["Produk Terlaris", grupLaris]].map(([judul, isi]) => isi.length > 0 && (
+              <section key={judul}>
+                <div className="flex items-baseline justify-between mb-2">
+                  <h2 className="font-bold text-lg">{judul}</h2>
+                  <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="text-sm text-[#004aad] font-semibold">Lihat semua</button>
+                </div>
+                <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0"))}</div>
+              </section>
+            ))}
+            {grupRekom.length > 0 && (
+              <section>
+                <h2 className="font-bold text-lg mb-2">Produk Rekomendasi</h2>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5">{grupRekom.map((g) => kartu(g, ""))}</div>
+              </section>
+            )}
+            {grup.length === 0 && <p className="text-center text-stone-500 py-16">Belum ada produk yang tersedia.</p>}
           </div>
+        ) : (
+          <>
+            <p className="text-sm text-stone-600 mb-3">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
+            {tampil.length === 0 ? (
+              <p className="text-center text-stone-500 py-16">Produk tidak ditemukan. Coba kata atau kategori lain.</p>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5">
+                {tampil.map((g) => kartu(g, ""))}
+              </div>
+            )}
+          </>
         )}
       </main>
 
