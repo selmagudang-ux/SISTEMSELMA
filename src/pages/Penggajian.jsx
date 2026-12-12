@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { bisa } from "../lib/constants";
 import QRCode from "qrcode";
 import { Lock, Save, Loader2, QrCode, Ban, Trash2, CheckCircle2, RefreshCw, Download, Calculator, Send, FileText, FileSpreadsheet, Paperclip, MessageCircle } from "lucide-react";
@@ -18,7 +18,6 @@ import PratinjauBerkas from "../components/PratinjauBerkas";
 import { muatBuktiGaji, simpanBuktiGaji, hapusBuktiGaji, sinkronBuktiKeKeuangan, sinkronBuktiTertunda } from "../lib/buktiGaji";
 import { listKaryawan, entitasAbsensi, pilihEntitasAbsensi } from "../lib/absensi";
 import { hitungGajiOtomatis, daftarPengaturanGaji, buktiLiveHost } from "../lib/gajiOtomatis";
-import { cekKirimWaSiap, kirimWaBerkas, nomorWaTujuan, unduhSebagaiBerkas, jedaAcak } from "../lib/kirimWa";
 import PengaturanGaji from "../components/PengaturanGaji";
 import SesiLive from "../components/SesiLive";
 import { EVENT_PILIH_PERIODE_GAJI } from "../components/PengingatGaji";
@@ -188,9 +187,6 @@ export default function Penggajian({ session, master, showToast }) {
   const [gaji, setGaji] = useState([]);
   const [memuat, setMemuat] = useState(false);
   const [sibuk, setSibuk] = useState(null); // id gaji / "simpan" yang sedang diproses
-  const [waSiap, setWaSiap] = useState(null); // null = belum dicek | true = gateway WhatsApp siap | false = belum diatur di server
-  const [massal, setMassal] = useState(null); // kirim slip massal: { berjalan, total, hasil: [{ id, nama, status: "ok"|"gagal"|"lewat", ket }] }
-  const batalMassal = useRef(false);
 
   const [tipePeriode, setTipePeriodeState] = useState(bacaTipePeriode); // bulan | tanggal | rentang | siklus | mingguan
   const [hitungUntuk, setHitungUntuk] = useState(() => bawaanHitungUntuk(bacaTipePeriode())); // semua | bulanan | harian | per_jam (host live)
@@ -335,14 +331,6 @@ export default function Penggajian({ session, master, showToast }) {
     if (pw) muat();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ent]);
-
-  // Cek sekali setelah password terbuka: apakah server sudah punya gateway WhatsApp untuk kirim file langsung.
-  useEffect(() => {
-    if (!pw) return undefined;
-    let hidup = true;
-    cekKirimWaSiap(pw).then((s) => hidup && setWaSiap(s)).catch(() => hidup && setWaSiap(null));
-    return () => { hidup = false; };
-  }, [pw]);
 
   const buka = async (e) => {
     e.preventDefault();
@@ -750,140 +738,58 @@ export default function Penggajian({ session, master, showToast }) {
   };
   const identitasGaji = () => ({ nama: namaUsahaEntitas(master, ent), alamat: alamatEntitas(master, ent) || [] });
 
-  // ---- Kirim slip + bukti transfer sebagai FILE langsung ke WhatsApp karyawan (lewat Edge Function kirim-wa) ----
-  const susunPesanSlip = (g, kar, urlBuktiGagal = []) => {
-    const komponen = KOMPONEN.filter((c) => angka(g[c.k]) > 0).map((c) => `- ${c.l}: ${fmtRp(g[c.k])}`);
-    return [
-      "*SLIP GAJI*",
-      identitasGaji().nama,
-      "",
-      `Halo ${kar?.nama || ""}, berikut slip gaji kamu (file PDF terlampir).`,
-      `Periode: ${labelPeriode(g.periode)}`,
-      ...(komponen.length ? ["", ...komponen] : []),
-      "",
-      `*Total: ${fmtRp(g.nominal)}*`,
-      ...(urlBuktiGagal.length ? ["", "Bukti transfer:", ...urlBuktiGagal] : []),
-      "",
-      "Terima kasih.",
-    ].join("\n");
-  };
-  // Mengirim satu gaji. Melempar Error (dengan .kode / .status dari server) kalau gagal.
-  const kirimSlipLangsung = async (g) => {
-    const kar = peta.get(g.karyawan_id);
-    const nomor = nomorWaTujuan(kar?.no_hp);
-    if (!nomor) { const e = new Error("Nomor HP belum diisi / tidak valid (Absensi > Data diri)."); e.kode = "NOMOR_TIDAK_VALID"; throw e; }
-    const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
-    const slip = slipGajiSebagaiFile({ daftar: [{ gaji: g, karyawan: kar }], identitas: identitasGaji() });
-    const berkas = [slip];
-    const urlGagal = [];
-    const urls = buktiGaji.get(g.id) || [];
-    for (let i = 0; i < urls.length; i++) {
-      const f = await unduhSebagaiBerkas(urls[i], `Bukti-Transfer-${i + 1}`);
-      if (f) berkas.push(f); else urlGagal.push(urls[i]); // gagal diunduh: tautannya saja yang dikirim
-    }
-    await kirimWaBerkas({ password: pw, nomor, pesan: susunPesanSlip(g, kar, urlGagal), berkas });
-  };
-
+  // Kirim slip gaji sebagai FILE PDF (bukan tautan) ke WhatsApp karyawan, satu per satu. Nomor dari Absensi > Data diri.
+  //  - HP/tablet: lembar "Bagikan" terbuka dengan PDF sudah terlampir; pilih WhatsApp lalu kontaknya.
+  //  - Komputer: PDF terunduh + WhatsApp Web terbuka dengan nomor & teks; lampirkan PDF-nya (klip > Dokumen) lalu kirim.
+  // Bukti transfer (kalau ada) ikut sebagai tautan di teks.
   const kirimWaSlip = async (g) => {
-    if (waSiap === false) return kirimWaSlipTautan(g);
-    const kar = peta.get(g.karyawan_id);
-    setSibuk(`wa-${g.id}`);
-    try {
-      await kirimSlipLangsung(g);
-      showToast?.(`Slip gaji ${kar?.nama || ""} terkirim ke WhatsApp.`);
-    } catch (e) {
-      if (e?.kode === "BELUM_DIATUR") setWaSiap(false);
-      showToast?.(e?.message || "Gagal mengirim WhatsApp.", "err");
-    } finally {
-      setSibuk(null);
-    }
-    return undefined;
-  };
-
-  // Kirim semua slip pada daftar Laporan (sesuai filter) satu per satu, dengan jeda acak supaya nomor pengirim tidak dianggap spam.
-  const kirimSlipMassal = async () => {
-    const sasaran = lapBaris.map((b) => b.gaji).filter((g) => g.status !== "batal");
-    if (sasaran.length === 0) return;
-    const tanpaNomor = sasaran.filter((g) => !nomorWaTujuan(peta.get(g.karyawan_id)?.no_hp));
-    const siap = sasaran.length - tanpaNomor.length;
-    const tanya = [
-      `Kirim slip gaji ${siap} karyawan ke WhatsApp masing-masing (file PDF langsung, bukan tautan)?`,
-      tanpaNomor.length ? `\nDilewati karena nomor HP kosong/tidak valid (${tanpaNomor.length}): ${tanpaNomor.map((g) => peta.get(g.karyawan_id)?.nama || "?").join(", ")}` : "",
-      "\nProses berjalan satu per satu dengan jeda beberapa detik. Jangan tutup atau pindah halaman sampai selesai.",
-    ].join("\n");
-    if (!window.confirm(tanya)) return;
-    batalMassal.current = false;
-    let hasil = [];
-    const taruh = (berjalan) => setMassal({ berjalan, total: sasaran.length, hasil: [...hasil] });
-    taruh(true);
-    let gagalBeruntun = 0;
-    for (let i = 0; i < sasaran.length; i++) {
-      if (batalMassal.current) break;
-      const g = sasaran[i];
-      const nama = peta.get(g.karyawan_id)?.nama || "—";
-      if (!nomorWaTujuan(peta.get(g.karyawan_id)?.no_hp)) {
-        hasil.push({ id: g.id, nama, periode: g.periode, status: "lewat", ket: "Nomor HP kosong/tidak valid" });
-        taruh(true);
-        continue;
-      }
-      try {
-        await kirimSlipLangsung(g);
-        hasil.push({ id: g.id, nama, periode: g.periode, status: "ok", ket: "Terkirim" });
-        gagalBeruntun = 0;
-      } catch (e) {
-        hasil.push({ id: g.id, nama, periode: g.periode, status: "gagal", ket: e?.message || "Gagal" });
-        gagalBeruntun += 1;
-        if (e?.kode === "BELUM_DIATUR") setWaSiap(false);
-        // Kesalahan yang pasti berulang (belum diatur / password / dikunci) atau 3 gagal beruntun (mis. WhatsApp gateway terputus): berhenti.
-        if (e?.kode === "BELUM_DIATUR" || [401, 403, 429].includes(e?.status) || gagalBeruntun >= 3) {
-          taruh(true);
-          break;
-        }
-      }
-      taruh(true);
-      if (i < sasaran.length - 1 && !batalMassal.current) await jedaAcak();
-    }
-    taruh(false);
-    const ok = hasil.filter((h) => h.status === "ok").length;
-    showToast?.(`Kirim WhatsApp selesai: ${ok} terkirim${hasil.length - ok ? `, ${hasil.length - ok} tidak terkirim` : ""}.`, ok ? undefined : "err");
-  };
-
-  // CADANGAN (dipakai hanya kalau gateway WhatsApp belum diatur di server): wa.me tidak bisa melampirkan file, jadi slip
-  // (PDF) diunggah dulu lalu tautannya ditaruh di pesan, bersama tautan bukti transfer. Nomor dari Absensi > Data diri.
-  const kirimWaSlipTautan = async (g) => {
     const kar = peta.get(g.karyawan_id);
     const n = normalisasiWa(kar?.no_hp);
-    // Tab dibuka lebih dulu (selagi masih "klik" admin) supaya tidak diblokir browser; isinya diisi sesudah slip terunggah.
-    const tab = window.open("", "_blank");
+    const sentuh = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+    // Tab dibuka lebih dulu (selagi masih "klik" admin) supaya tidak diblokir browser; isinya diisi sesudah slip dibuat.
+    const tab = sentuh ? null : window.open("", "_blank");
     setSibuk(`wa-${g.id}`);
     try {
-      let urlSlip = "";
-      try {
-        const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
-        const file = slipGajiSebagaiFile({ daftar: [{ gaji: g, karyawan: kar }], identitas: identitasGaji() });
-        urlSlip = await unggahBukti(file, `slip-gaji-wa-${crypto.randomUUID()}`);
-      } catch {
-        showToast?.("Slip gagal diunggah, pesan WhatsApp dibuat tanpa tautan slip.", "err");
-      }
+      const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
+      const file = slipGajiSebagaiFile({ daftar: [{ gaji: g, karyawan: kar }], identitas: identitasGaji() });
       const komponen = KOMPONEN.filter((c) => angka(g[c.k]) > 0).map((c) => `- ${c.l}: ${fmtRp(g[c.k])}`);
       const bukti = buktiGaji.get(g.id) || [];
       const pesan = [
         "*SLIP GAJI*",
         identitasGaji().nama,
         "",
-        `Halo ${kar?.nama || ""}, berikut slip gaji kamu.`,
+        `Halo ${kar?.nama || ""}, berikut slip gaji kamu (file PDF terlampir).`,
         `Periode: ${labelPeriode(g.periode)}`,
         ...(komponen.length ? ["", ...komponen] : []),
         "",
         `*Total: ${fmtRp(g.nominal)}*`,
-        ...(urlSlip ? ["", "Slip gaji (PDF):", urlSlip] : []),
         ...(bukti.length ? ["", "Bukti transfer:", ...bukti] : []),
         "",
         "Terima kasih.",
       ].join("\n");
+      if (sentuh && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], text: pesan });
+          return;
+        } catch (e) {
+          if (e?.name === "AbortError") return;
+        }
+      }
+      // Komputer: unduh PDF, lalu buka WhatsApp Web berisi nomor & teks.
+      const urlFile = URL.createObjectURL(file);
+      const a = document.createElement("a");
+      a.href = urlFile;
+      a.download = file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(urlFile), 10000);
       const url = `https://wa.me/${n ? `62${n}` : ""}?text=${encodeURIComponent(pesan)}`;
       if (tab) tab.location.href = url; else window.open(url, "_blank");
-      if (!n) showToast?.(`Nomor HP ${kar?.nama || "karyawan"} belum diisi (Absensi > Data diri). Pilih kontaknya sendiri di WhatsApp.`, "err");
+      showToast?.(
+        n
+          ? `PDF "${file.name}" terunduh. Di WhatsApp: klik ikon klip (+) > Dokumen, pilih file itu, lalu kirim.`
+          : `PDF terunduh. Nomor HP ${kar?.nama || "karyawan"} belum diisi (Absensi > Data diri): pilih kontaknya sendiri di WhatsApp, lalu lampirkan PDF-nya.`,
+        n ? undefined : "err"
+      );
     } catch (e) {
       if (tab) tab.close();
       showToast?.(e?.message || "Gagal menyiapkan pesan WhatsApp.", "err");
@@ -1367,48 +1273,7 @@ export default function Penggajian({ session, master, showToast }) {
             <button className={btnTonal} onClick={() => unduhSlip(lapBaris.map((b) => b.gaji))} disabled={lapBaris.length === 0 || !!sibuk}>
               {sibuk === "slip" ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Slip semua ({lapBaris.filter((b) => b.gaji.status !== "batal").length})
             </button>
-            <button
-              className={btnFilled}
-              onClick={kirimSlipMassal}
-              disabled={lapBaris.length === 0 || !!sibuk || !!massal?.berjalan || waSiap !== true}
-              title={waSiap === false ? "Pengiriman WhatsApp otomatis belum diaktifkan di server" : "Kirim slip (PDF) ke WhatsApp semua karyawan pada daftar ini"}
-            >
-              {massal?.berjalan ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />} Kirim slip ke WA semua ({lapBaris.filter((b) => b.gaji.status !== "batal").length})
-            </button>
           </div>
-          {waSiap === false && (
-            <div className="mb-3 rounded-md-xl bg-amber-50 text-amber-900 px-4 py-3 text-sm">
-              Pengiriman WhatsApp otomatis (file langsung ke banyak karyawan) belum diaktifkan di server. Selama itu, tombol WA per baris hanya membuka WhatsApp dengan tautan slip.
-              Petunjuk aktivasi ada di <code>supabase/functions/kirim-wa/README.md</code>.
-            </div>
-          )}
-          {massal && (
-            <div className="mb-3 rounded-md-xl bg-md-container-high px-4 py-3 text-sm">
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <div className="font-medium text-md-on-surface">
-                  {massal.berjalan ? "Mengirim slip ke WhatsApp…" : "Pengiriman selesai"} {massal.hasil.length}/{massal.total}
-                  {" · "}{massal.hasil.filter((h) => h.status === "ok").length} terkirim
-                  {massal.hasil.some((h) => h.status === "gagal") ? ` · ${massal.hasil.filter((h) => h.status === "gagal").length} gagal` : ""}
-                  {massal.hasil.some((h) => h.status === "lewat") ? ` · ${massal.hasil.filter((h) => h.status === "lewat").length} dilewati` : ""}
-                </div>
-                {massal.berjalan ? (
-                  <button className={btnText} onClick={() => { batalMassal.current = true; }}>Hentikan</button>
-                ) : (
-                  <button className={btnText} onClick={() => setMassal(null)}>Tutup</button>
-                )}
-              </div>
-              <div className="h-1.5 rounded-full bg-md-outline-variant overflow-hidden mb-2">
-                <div className="h-full bg-md-primary" style={{ width: `${massal.total ? (massal.hasil.length / massal.total) * 100 : 0}%` }} />
-              </div>
-              {massal.hasil.some((h) => h.status !== "ok") && (
-                <ul className="max-h-40 overflow-y-auto text-xs text-md-on-surface-variant space-y-0.5">
-                  {massal.hasil.filter((h) => h.status !== "ok").map((h) => (
-                    <li key={h.id}>{h.status === "gagal" ? "❌" : "⏭️"} {h.nama} ({labelPeriode(h.periode)}): {h.ket}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
 
           {lapBaris.length === 0 ? (
             <EmptyState label="Tidak ada data gaji untuk filter ini." />
@@ -1441,7 +1306,7 @@ export default function Penggajian({ session, master, showToast }) {
                               <button className={btnText} disabled={!!sibuk} onClick={() => unduhSlip([g])}>
                                 <FileText size={14} /> Slip
                               </button>
-                              <button className={btnText} disabled={!!sibuk} onClick={() => kirimWaSlip(g)} title="Kirim slip dan bukti transfer ke WhatsApp karyawan">
+                              <button className={btnText} disabled={!!sibuk} onClick={() => kirimWaSlip(g)} title="Kirim slip (file PDF) ke WhatsApp karyawan">
                                 {sibuk === `wa-${g.id}` ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} />} WA
                               </button>
                             </>
@@ -1509,7 +1374,7 @@ export default function Penggajian({ session, master, showToast }) {
                               <button className={btnText} disabled={sibuk === "slip"} onClick={() => unduhSlip([g])}>
                                 <FileText size={14} /> Slip
                               </button>
-                              <button className={btnText} disabled={!!sibuk} onClick={() => kirimWaSlip(g)} title="Kirim slip dan bukti transfer ke WhatsApp karyawan">
+                              <button className={btnText} disabled={!!sibuk} onClick={() => kirimWaSlip(g)} title="Kirim slip (file PDF) ke WhatsApp karyawan">
                                 {sibuk === `wa-${g.id}` ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} />} WA
                               </button>
                             </>
