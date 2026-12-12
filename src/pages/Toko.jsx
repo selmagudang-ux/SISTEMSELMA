@@ -1,6 +1,7 @@
 import BayarPesanan from "../components/BayarPesanan";
+import LacakPesanan from "../components/LacakPesanan";
 import { useEffect, useMemo, useState } from "react";
-import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X } from "lucide-react";
+import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList } from "lucide-react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
 
 // WEB JUALAN PUBLIK per PT — dibuka lewat /toko/<kode PT>, mis. /toko/ops atau /toko/alv.
@@ -114,6 +115,7 @@ export default function Toko() {
     return () => { batal = true; };
   }, [kodeUrl]);
 
+  const namaSku = useMemo(() => new Map(produk.map((p) => [p.sku, `${p.judul} ${p.varian}`.trim()])), [produk]);
   const kategoriList = useMemo(() => [...new Set(produk.map((p) => p.kategori))].sort(), [produk]);
   const grup = useMemo(() => {
     const peta = new Map();
@@ -178,6 +180,7 @@ export default function Toko() {
       const isi = await res.json().catch(() => null);
       if (!res.ok) throw new Error(isi?.code === "P0001" ? isi.message : "Pesanan gagal dikirim. Coba lagi atau pakai WhatsApp.");
       setKirim({ proses: false, galat: "", hasil: isi });
+      try { localStorage.setItem("toko-login-wa", pembeli.wa.trim()); } catch { /* penyimpanan diblokir */ }
       setQty({});
       simpan(`keranjang-${kodeUrl}`, {});
     } catch (e) {
@@ -209,9 +212,12 @@ export default function Toko() {
       <header className="bg-[#004aad] text-white">
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
           <h1 className="text-xl font-bold">{profil.nama}</h1>
-          {profil.wa && (
-            <a href={`https://wa.me/${profil.wa}`} aria-label="Chat WhatsApp" className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0"><MessageCircle size={20} /></a>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <button onClick={() => setBuka("pesanan")} className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 h-10 text-sm font-semibold"><ClipboardList size={18} />Pesanan saya</button>
+            {profil.wa && (
+              <a href={`https://wa.me/${profil.wa}`} aria-label="Chat WhatsApp" className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0"><MessageCircle size={20} /></a>
+            )}
+          </div>
         </div>
       </header>
 
@@ -264,14 +270,16 @@ export default function Toko() {
         </div>
       )}
 
-      {(produkDibuka || buka === "keranjang" || buka === "bayar") && (
+      {(produkDibuka || buka === "keranjang" || buka === "bayar" || buka === "pesanan") && (
         <div className="fixed inset-0 z-20 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setBuka(null)}>
           <div role="dialog" aria-modal="true" className="bg-white w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl px-4 pb-4" onClick={(e) => e.stopPropagation()}>
             <div className="sticky top-0 bg-white flex items-center justify-between gap-3 py-3">
-              <h2 className="font-bold text-lg">{produkDibuka ? produkDibuka.judul : buka === "bayar" ? "Pembayaran" : "Keranjang"}</h2>
+              <h2 className="font-bold text-lg">{produkDibuka ? produkDibuka.judul : buka === "bayar" ? "Pembayaran" : buka === "pesanan" ? "Pesanan saya" : "Keranjang"}</h2>
               <button aria-label="Tutup" onClick={() => setBuka(null)} className="w-10 h-10 flex items-center justify-center shrink-0"><X size={20} /></button>
             </div>
-            {buka === "bayar" ? (
+            {buka === "pesanan" ? (
+              <LacakPesanan entitas={kodePt} namaSku={namaSku} waToko={profil.wa} waAwal={pembeli.wa} />
+            ) : buka === "bayar" ? (
               <BayarPesanan nomor={nomorBayar} />
             ) : produkDibuka ? (
               <>
@@ -284,6 +292,7 @@ export default function Toko() {
                 <p className="text-lg font-bold">Pesanan {kirim.hasil.nomor} diterima</p>
                 <p className="text-sm text-stone-600 mt-2 mb-4">Admin akan menghubungi WhatsApp kamu untuk ongkir dan total akhir. Kamu bisa lihat cara bayar di bawah.</p>
                 <BayarPesanan nomor={kirim.hasil.nomor} wa={pembeli.wa} />
+                <button onClick={() => setBuka("pesanan")} className="w-full mt-4 text-sm text-[#004aad] font-semibold">Lihat semua pesanan saya</button>
               </div>
             ) : baris.length === 0 ? (
               <p className="text-stone-500 py-8 text-center">Keranjang kosong.</p>
