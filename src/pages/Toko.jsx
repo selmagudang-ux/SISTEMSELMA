@@ -1,0 +1,324 @@
+import BayarPesanan from "../components/BayarPesanan";
+import { useEffect, useMemo, useState } from "react";
+import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X } from "lucide-react";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
+
+// WEB JUALAN PUBLIK per PT — dibuka lewat /toko/<kode PT>, mis. /toko/ops atau /toko/alv.
+// Berdiri sendiri (tanpa login SELMA). Barang diambil langsung dari Master Barang PT itu:
+//   - hanya SKU aktif yang stoknya di PT tersebut > 0
+//   - foto = foto barang terbaru per SKU (items.foto_url)
+//   - harga ecer; kalau total belanja >= JUMLAH_GROSIR pcs (boleh campur barang), SEMUA barang
+//     memakai harga grosir.
+// Pesanan dikirim ke WhatsApp PT (nomor dari Kelola Perusahaan > telepon), tanpa disimpan di server.
+// Data yang dibaca: sku_master, sku_stok, items (hanya sku/foto_url), master_data — semuanya GET dengan anon key.
+const JUMLAH_GROSIR = 24;
+
+const fmtRp = (n) => "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
+
+async function ambil(path, halaman = 1000) {
+  const hasil = [];
+  for (let off = 0; off < 100000; off += halaman) {
+    const sep = path.includes("?") ? "&" : "?";
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}${sep}limit=${halaman}&offset=${off}`, {
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+    });
+    if (!res.ok) throw new Error("Gagal memuat data (" + res.status + ")");
+    const rows = await res.json();
+    hasil.push(...rows);
+    if (rows.length < halaman) break;
+  }
+  return hasil;
+}
+
+// 08xxxx / +62xxxx / 62xxxx -> 62xxxx (format wa.me)
+function nomorWa(t) {
+  const d = String(t || "").replace(/\D/g, "");
+  if (!d) return "";
+  if (d.startsWith("0")) return "62" + d.slice(1);
+  return d;
+}
+
+function simpanan(kunci, bawaan) {
+  try { return JSON.parse(localStorage.getItem(`toko-${kunci}`)) || bawaan; } catch { return bawaan; }
+}
+
+// "ANTING · ANTING JURAI · 1" -> "ANTING JURAI · 1": bagian yang sudah terulang di bagian sesudahnya dibuang.
+function tanpaDobel(bagian) {
+  const b = bagian.map((x) => String(x || "").trim()).filter(Boolean);
+  return b.filter((x, i) => !(i + 1 < b.length && `${b[i + 1]} `.toUpperCase().startsWith(`${x} `.toUpperCase())));
+}
+
+export default function Toko() {
+  const kodeUrl = decodeURIComponent((window.location.pathname.match(/^\/toko\/([^/]+)/) || [])[1] || "");
+  const [status, setStatus] = useState("memuat"); // memuat | siap | tidak-ada | gagal
+  const [profil, setProfil] = useState({ nama: "", wa: "" });
+  const [produk, setProduk] = useState([]);
+  const [qty, setQty] = useState({});
+  const [cari, setCari] = useState("");
+  const [kategori, setKategori] = useState("");
+  const [buka, setBuka] = useState(new URLSearchParams(window.location.search).get("bayar") ? "bayar" : null); // key produk yang dibuka, atau "keranjang"
+  const [fotoSku, setFotoSku] = useState(null);
+  const [kirim, setKirim] = useState({ proses: false, galat: "", hasil: null });
+  const [kodePt, setKodePt] = useState("");
+  const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
+  const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
+
+  useEffect(() => { setQty(simpanan(`keranjang-${kodeUrl}`, {})); }, [kodeUrl]);
+  const simpan = (kunci, v) => { try { localStorage.setItem(`toko-${kunci}`, JSON.stringify(v)); } catch { /* penyimpanan penuh/diblokir */ } };
+
+  useEffect(() => {
+    let batal = false;
+    (async () => {
+      try {
+        const master = await ambil("master_data?select=tipe,kode,label,entitas&tipe=in.(entitas,entitas_set,kategori,subkategori,warna,ukuran)");
+        const ent = master.find((m) => m.tipe === "entitas" && String(m.kode).toLowerCase() === kodeUrl.toLowerCase());
+        if (!ent) { if (!batal) setStatus("tidak-ada"); return; }
+        const kode = ent.kode;
+        setKodePt(kode);
+        const set = { entitas: master.filter((m) => m.tipe === "entitas"), entitas_set: master.filter((m) => m.tipe === "entitas_set") };
+        const lbl = (tipe, k) => {
+          const cocok = master.filter((m) => m.tipe === tipe && m.kode === k);
+          return (cocok.find((m) => m.entitas === kode) || cocok.find((m) => m.entitas == null) || cocok[0])?.label || k;
+        };
+        const [sku, tp, foto] = await Promise.all([
+          ambil(`sku_master?select=sku,kategori,subkategori,model,warna,ukuran,ecer,grosir,nama,nonaktif,sku_stok!inner(stok)&sku_stok.entitas=eq.${encodeURIComponent(kode)}&order=sku`),
+          ambil(`toko_pembayaran?select=wa&entitas=eq.${encodeURIComponent(kode)}`).catch(() => []),
+          ambil(`items?select=sku,foto_url,created_at&entitas=eq.${encodeURIComponent(kode)}&foto_url=not.is.null&order=created_at.desc`),
+        ]);
+        const fotoPer = new Map();
+        foto.forEach((f) => { if (!fotoPer.has(f.sku)) fotoPer.set(f.sku, f.foto_url); });
+        const daftar = sku
+          .map((s) => {
+            const st = Array.isArray(s.sku_stok) ? s.sku_stok[0] : s.sku_stok;
+            const stok = Number(st?.stok ?? 0);
+            const katLabel = lbl("kategori", s.kategori);
+            const nama = tanpaDobel(s.nama ? s.nama.split("·") : [katLabel, lbl("subkategori", s.subkategori), s.model, lbl("warna", s.warna), lbl("ukuran", s.ukuran)]).join(" · ");
+            // Nama berpola "A · B · C" dianggap susunan otomatis, bukan nama khusus, supaya variannya tetap tergabung.
+            const namaKhusus = s.nama && !s.nama.includes("·") ? s.nama : "";
+            const varian = [lbl("warna", s.warna), lbl("ukuran", s.ukuran)].filter(Boolean).join(" · ") || s.sku;
+            const sub = lbl("subkategori", s.subkategori);
+            const judul = namaKhusus || tanpaDobel([katLabel, sub, s.model]).join(" ") || nama;
+            const key = namaKhusus ? `n|${namaKhusus}` : s.subkategori || s.model ? [s.kategori, s.subkategori, s.model].join("|") : s.sku;
+            return { sku: s.sku, key, judul, varian, nama, kategori: katLabel, ecer: Number(s.ecer) || 0, grosir: Number(s.grosir) || 0, stok, foto: fotoPer.get(s.sku) || null, nonaktif: !!s.nonaktif };
+          })
+          .filter((p) => !p.nonaktif && p.stok > 0 && p.ecer > 0);
+        if (batal) return;
+        setProfil({ nama: namaStoreEntitas(set, kode) || namaUsahaEntitas(set, kode), wa: nomorWa(tp?.[0]?.wa) || nomorWa(pengaturanEntitas(set, kode).telepon) });
+        setProduk(daftar);
+        document.title = namaStoreEntitas(set, kode);
+        setStatus("siap");
+      } catch {
+        if (!batal) setStatus("gagal");
+      }
+    })();
+    return () => { batal = true; };
+  }, [kodeUrl]);
+
+  const kategoriList = useMemo(() => [...new Set(produk.map((p) => p.kategori))].sort(), [produk]);
+  const grup = useMemo(() => {
+    const peta = new Map();
+    produk.forEach((p) => {
+      if (!peta.has(p.key)) peta.set(p.key, { key: p.key, judul: p.judul, kategori: p.kategori, isi: [] });
+      peta.get(p.key).isi.push(p);
+    });
+    return [...peta.values()].sort((x, y) => x.judul.localeCompare(y.judul, "id", { numeric: true }));
+  }, [produk]);
+  const tampil = useMemo(() => {
+    const q = cari.trim().toLowerCase();
+    return grup.filter((g) => (!kategori || g.kategori === kategori) && (!q || g.isi.some((p) => `${g.judul} ${p.nama} ${p.sku}`.toLowerCase().includes(q))));
+  }, [grup, cari, kategori]);
+
+  // Jumlah tersimpan dibatasi stok terbaru.
+  const jml = (p) => Math.min(p.stok, qty[p.sku] || 0);
+  const baris = produk.filter((p) => jml(p) > 0);
+  const totalPcs = baris.reduce((n, p) => n + jml(p), 0);
+  const grosir = totalPcs >= JUMLAH_GROSIR;
+  const harga = (p) => (grosir && p.grosir > 0 ? p.grosir : p.ecer);
+  const total = baris.reduce((n, p) => n + harga(p) * jml(p), 0);
+  const ubah = (p, n) => {
+    const baru = { ...qty, [p.sku]: Math.min(p.stok, Math.max(0, n)) };
+    setQty(baru);
+    simpan(`keranjang-${kodeUrl}`, baru);
+  };
+  const isiPembeli = (k, v) => {
+    const baru = { ...pembeli, [k]: v };
+    setPembeli(baru);
+    simpan("pembeli", baru);
+  };
+  // Aturan yang sama dengan fungsi buat_pesanan_web di database.
+  const digitWa = pembeli.wa.replace(/\D/g, "");
+  const masalah =
+    pembeli.nama.trim().length < 2 ? "Isi nama kamu." :
+    digitWa.length < 9 || digitWa.length > 15 ? "Nomor WhatsApp belum benar (9-15 angka)." :
+    pembeli.alamat.trim().length < 10 ? "Alamat terlalu pendek. Tulis jalan, kecamatan, dan kota." :
+    "";
+  const lengkap = !masalah;
+
+  const pesan = [
+    "Halo, saya mau pesan:",
+    ...baris.map((p) => `- ${p.judul} ${p.varian} (${p.sku}) x ${jml(p)} = ${fmtRp(harga(p) * jml(p))}`),
+    `Total: ${fmtRp(total)}${grosir ? " (harga grosir)" : ""} — belum termasuk ongkir`,
+    "",
+    `Nama: ${pembeli.nama.trim()}`,
+    `No. WA: ${pembeli.wa.trim()}`,
+    `Alamat: ${pembeli.alamat.trim()}`,
+    ...(pembeli.catatan.trim() ? [`Catatan: ${pembeli.catatan.trim()}`] : []),
+  ].join("\n");
+
+  const produkDibuka = grup.find((g) => g.key === buka);
+
+  const pesanLangsung = async () => {
+    setKirim({ proses: true, galat: "", hasil: null });
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/buat_pesanan_web`, {
+        method: "POST",
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ p_entitas: kodePt, p_nama: pembeli.nama, p_wa: pembeli.wa, p_alamat: pembeli.alamat, p_catatan: pembeli.catatan, p_item: baris.map((p) => ({ sku: p.sku, qty: jml(p) })) }),
+      });
+      const isi = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(isi?.code === "P0001" ? isi.message : "Pesanan gagal dikirim. Coba lagi atau pakai WhatsApp.");
+      setKirim({ proses: false, galat: "", hasil: isi });
+      setQty({});
+      simpan(`keranjang-${kodeUrl}`, {});
+    } catch (e) {
+      setKirim({ proses: false, galat: e.message, hasil: null });
+    }
+  };
+
+  // Dipakai di lembar varian dan di keranjang.
+  const barisJumlah = (p, label) => (
+    <div key={p.sku} className="flex items-center gap-3 border-b border-stone-100 py-2.5">
+      <button onClick={() => setFotoSku(p.sku)} className="flex-1 min-w-0 text-left">
+        <span className="block text-sm font-medium break-words">{label}</span>
+        <span className="block text-xs text-stone-500">{fmtRp(harga(p))}, stok {p.stok}</span>
+      </button>
+      <button aria-label={`Kurangi ${label}`} onClick={() => ubah(p, jml(p) - 1)} className="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center"><Minus size={16} /></button>
+      <input aria-label={`Jumlah ${label}`} inputMode="numeric" value={jml(p) || ""} placeholder="0" onChange={(e) => ubah(p, Number(e.target.value.replace(/\D/g, "")))} className="w-12 text-center font-semibold text-base border-b border-stone-300 bg-white text-stone-900" />
+      <button aria-label={`Tambah ${label}`} onClick={() => ubah(p, jml(p) + 1)} className="w-10 h-10 rounded-full bg-[#004aad] text-white flex items-center justify-center"><Plus size={16} /></button>
+    </div>
+  );
+
+  if (status === "memuat") return <div className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-500"><Loader2 className="animate-spin mr-2" size={18} />Memuat produk…</div>;
+  if (status === "tidak-ada") return <div className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-600 px-6 text-center">Toko tidak ditemukan. Periksa kembali alamat webnya.</div>;
+  if (status === "gagal") return <div className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-600 px-6 text-center">Produk gagal dimuat. Coba muat ulang halaman.</div>;
+
+  const fotoBesar = produkDibuka && (produkDibuka.isi.find((p) => p.sku === fotoSku)?.foto || produkDibuka.isi.find((p) => p.foto)?.foto);
+
+  return (
+    <div className="min-h-screen bg-white text-stone-900 pb-28" style={{ colorScheme: "light" }}>
+      <header className="bg-[#004aad] text-white">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
+          <h1 className="text-xl font-bold">{profil.nama}</h1>
+          {profil.wa && (
+            <a href={`https://wa.me/${profil.wa}`} aria-label="Chat WhatsApp" className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0"><MessageCircle size={20} /></a>
+          )}
+        </div>
+      </header>
+
+      <div className="sticky top-0 z-10 bg-white border-b border-stone-200">
+        <div className="max-w-6xl mx-auto px-4 py-2.5">
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+            <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari produk" className="w-full rounded-full bg-stone-100 text-stone-900 placeholder:text-stone-500 pl-9 pr-3 py-2.5 text-base" />
+          </div>
+          <div className="flex gap-2 overflow-x-auto pt-2">
+            {["", ...kategoriList].map((k) => (
+              <button key={k || "semua"} onClick={() => setKategori(k)} className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm border ${kategori === k ? "bg-stone-900 text-white border-stone-900" : "border-stone-300"}`}>{k || "Semua"}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <main className="max-w-6xl mx-auto px-4 pt-3">
+        <p className="text-sm text-stone-600 mb-3">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
+        {tampil.length === 0 ? (
+          <p className="text-center text-stone-500 py-16">Produk tidak ditemukan. Coba kata atau kategori lain.</p>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5">
+            {tampil.map((g) => {
+              const foto = g.isi.find((p) => p.foto)?.foto;
+              const termurah = Math.min(...g.isi.map(harga));
+              const dipilih = g.isi.reduce((n, p) => n + jml(p), 0);
+              return (
+                <button key={g.key} onClick={() => { setBuka(g.key); setFotoSku(null); }} className="text-left">
+                  <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
+                    {foto ? <img src={foto} alt="" loading="lazy" className="w-full h-full object-cover" /> : <ShoppingBag className="text-stone-300" size={32} />}
+                    {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[#004aad] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
+                  </div>
+                  <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
+                  <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}</div>
+                  {g.isi.length > 1 && <div className="text-xs text-stone-500">{g.isi.length} varian</div>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {totalPcs > 0 && !buka && (
+        <div className="fixed bottom-0 inset-x-0 bg-white border-t border-stone-200 px-4 py-3">
+          <button onClick={() => { setKirim({ proses: false, galat: "", hasil: null }); setBuka("keranjang"); }} className="max-w-xl mx-auto w-full flex items-center justify-between gap-3 rounded-xl bg-[#004aad] text-white px-4 py-3 font-semibold">
+            <span>Keranjang ({totalPcs} pcs)</span>
+            <span>{fmtRp(total)}</span>
+          </button>
+        </div>
+      )}
+
+      {(produkDibuka || buka === "keranjang" || buka === "bayar") && (
+        <div className="fixed inset-0 z-20 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setBuka(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl px-4 pb-4" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 bg-white flex items-center justify-between gap-3 py-3">
+              <h2 className="font-bold text-lg">{produkDibuka ? produkDibuka.judul : buka === "bayar" ? "Pembayaran" : "Keranjang"}</h2>
+              <button aria-label="Tutup" onClick={() => setBuka(null)} className="w-10 h-10 flex items-center justify-center shrink-0"><X size={20} /></button>
+            </div>
+            {buka === "bayar" ? (
+              <BayarPesanan nomor={nomorBayar} />
+            ) : produkDibuka ? (
+              <>
+                {fotoBesar && <img src={fotoBesar} alt={produkDibuka.judul} className="w-full max-h-80 object-contain bg-stone-100 rounded-lg mb-2" />}
+                {produkDibuka.isi.map((p) => barisJumlah(p, p.varian))}
+                <button onClick={() => setBuka(null)} className="w-full mt-4 rounded-xl bg-[#004aad] text-white font-semibold py-3">Selesai pilih</button>
+              </>
+            ) : kirim.hasil ? (
+              <div className="text-center py-8">
+                <p className="text-lg font-bold">Pesanan {kirim.hasil.nomor} diterima</p>
+                <p className="text-sm text-stone-600 mt-2 mb-4">Admin akan menghubungi WhatsApp kamu untuk ongkir dan total akhir. Kamu bisa lihat cara bayar di bawah.</p>
+                <BayarPesanan nomor={kirim.hasil.nomor} wa={pembeli.wa} />
+              </div>
+            ) : baris.length === 0 ? (
+              <p className="text-stone-500 py-8 text-center">Keranjang kosong.</p>
+            ) : (
+              <>
+                {baris.map((p) => barisJumlah(p, `${p.judul} ${p.varian}`))}
+                <div className="flex justify-between font-bold py-3"><span>Total{grosir ? " (grosir)" : ""}</span><span>{fmtRp(total)}</span></div>
+                {!grosir && <p className="text-xs text-stone-500 mb-2">Tambah {JUMLAH_GROSIR - totalPcs} pcs lagi untuk harga grosir.</p>}
+                {[["nama", "Nama", "name"], ["wa", "Nomor WhatsApp", "tel"], ["alamat", "Alamat lengkap, kecamatan, kota", "street-address"], ["catatan", "Catatan (boleh kosong)", "off"]].map(([k, label, auto]) => (
+                  <label key={k} className="block text-sm mb-2">
+                    {label}
+                    {k === "alamat" ? (
+                      <textarea rows={3} autoComplete={auto} value={pembeli[k]} onChange={(e) => isiPembeli(k, e.target.value)} className="mt-1 w-full rounded-lg border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 px-3 py-2 text-base" />
+                    ) : (
+                      <input type={k === "wa" ? "tel" : "text"} autoComplete={auto} value={pembeli[k]} onChange={(e) => isiPembeli(k, e.target.value)} className="mt-1 w-full rounded-lg border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 px-3 py-2 text-base" />
+                    )}
+                  </label>
+                ))}
+                {!lengkap && (pembeli.nama || pembeli.wa || pembeli.alamat) && <p role="alert" className="text-sm text-red-600 mt-2">{masalah}</p>}
+                {lengkap && (
+                  <button onClick={pesanLangsung} disabled={kirim.proses} className="w-full rounded-xl bg-[#004aad] text-white font-semibold py-3 mt-3 disabled:opacity-60">{kirim.proses ? "Mengirim…" : "Pesan sekarang"}</button>
+                )}
+                {kirim.galat && <p role="alert" className="text-sm text-red-600 mt-2">{kirim.galat}</p>}
+                {!profil.wa ? (
+                  <p className="text-sm text-red-600">Nomor WhatsApp toko belum diisi.</p>
+                ) : lengkap ? (
+                  <a href={`https://wa.me/${profil.wa}?text=${encodeURIComponent(pesan)}`} className="flex items-center justify-center gap-2 rounded-xl border border-[#004aad] text-[#004aad] font-semibold py-3 mt-2"><MessageCircle size={18} /> Pesan lewat WhatsApp</a>
+                ) : (
+                  <p className="text-sm text-stone-500 mt-3">Isi nama, nomor WhatsApp, dan alamat untuk memesan.</p>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

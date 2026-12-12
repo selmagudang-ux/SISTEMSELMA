@@ -47,6 +47,7 @@ const PelangganList = lazy(() => import("./pages/Grosir").then((m) => ({ default
 // pola sama persis seperti PelangganList di atas.
 const TokoList = lazy(() => import("./pages/Grosir").then((m) => ({ default: m.TokoList })));
 const TokoOffline = lazy(() => import("./pages/TokoOffline"));
+const PesananWeb = lazy(() => import("./pages/PesananWeb"));
 const Penjualanmarketplace = lazy(() => import("./pages/Penjualanmarketplace"));
 const Reseller = lazy(() => import("./pages/Reseller"));
 const ScanResi = lazy(() => import("./pages/ScanResi"));
@@ -1568,6 +1569,7 @@ function MainApp({ session, onLogout }) {
               {nav.menu === "toko" && (
                 <TokoList tokoGrosir={tokoGrosir} setModal={setModal} />
               )}
+              {nav.menu === "pesanan-web" && <PesananWeb sub={nav.sub || "pesanan"} showToast={showToast} />}
               {nav.menu === "toko-offline" && (
                 <TokoOffline
                   sub={nav.sub || "input-harian"}

@@ -1,4 +1,17 @@
 {
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "selmastore.vercel.app"
+        }
+      ],
+      "destination": "/toko/ops",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/tiktok-callback",
@@ -6,6 +19,10 @@
     },
     {
       "source": "/kasir/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/toko/:path*",
       "destination": "/index.html"
     },
     {

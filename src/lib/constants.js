@@ -357,6 +357,14 @@ export const NAV = [
               { key: "pos", label: "POS", onlyRole: "superappa" },
             ],
           },
+          // Pesanan dari web jualan publik (/toko/<kode PT>); halaman: pages/PesananWeb.jsx.
+          {
+            key: "pesanan-web", label: "Pesanan Web", icon: ShoppingBag,
+            children: [
+              { key: "pesanan", label: "Pesanan" },
+              { key: "pengaturan", label: "Pengaturan" },
+            ],
+          },
         ],
       },
       // Baru — Reseller Toko (sistem hutang) & Reseller Cekout (sistem
@@ -751,6 +759,7 @@ export const GRUP_AKSI = [
       { key: "grosir.edit_pembayaran", label: "Edit pembayaran pesanan grosir", bawaan: tak },
       { key: "grosir.pindah_ke_reseller", label: "Pindahkan pesanan grosir ke Reseller", bawaan: tak },
       { key: "grosir.hapus_pesanan", label: "Hapus permanen pesanan grosir yang dibatalkan", bawaan: dari("superadmin") },
+      { key: "pesananweb.hapus", label: "Hapus permanen Pesanan Web (yang baru atau sudah dibatalkan)", bawaan: dari("superadmin") },
       { key: "grosir.hapus_deposit", label: "Hapus baris deposit pelanggan", bawaan: dari("superadmin") },
       // Tombol "Simpan PDF" di preview Nota Grosir. Bawaan: semua role boleh (sama seperti sebelum ada izin ini);
       // matikan per role di Pengaturan > Hak Akses kalau tidak ingin role itu mengunduh nota.
@@ -916,7 +925,7 @@ export const ROLE_MENUS = {
   // ditambah 2 menu baru satu domain (Marketplace-keuangan & Reseller) yang
   // untuk sementara masih halaman "segera hadir". Sesuaikan lagi kalau
   // aksesnya mau dibedakan per menu.
-  grosir: ["grosir", "pelanggan", "toko", "toko-offline", "penjualan-marketplace", "reseller", "scan-resi", "urut-resi", "chat", "panduan"],
+  grosir: ["grosir", "pelanggan", "toko", "toko-offline", "pesanan-web", "penjualan-marketplace", "reseller", "scan-resi", "urut-resi", "chat", "panduan"],
   // Admin Keuangan: hanya menu "Keuangan" (Transaksi + Rekening & Kategori),
   // sama seperti pola role operasional lain — tidak dapat "dashboard" (langsung
   // ke halaman Keuangan sebagai landing page), dan default penuh ke kedua sub-nya
@@ -1012,7 +1021,7 @@ const MENU_PT_LAIN = [
   // Pengaturan per PT (rumus harga, pembersih data PT-nya sendiri) — Kelola User tetap hanya untuk Selma/Super Appa.
   "pengaturan",
   // Grup PENJUALAN (di sidebar PT selain Selma, grup "Store Selma" tampil sebagai "Store <nama PT>").
-  "grosir", "pelanggan", "toko", "toko-offline", "penjualan-marketplace", "reseller", "scan-resi", "urut-resi",
+  "grosir", "pelanggan", "toko", "toko-offline", "pesanan-web", "penjualan-marketplace", "reseller", "scan-resi", "urut-resi",
 ];
 // fiturMati = daftar key menu yang DIMATIKAN untuk perusahaan akun ini (lihat
 // FITUR_ENTITAS & fiturMatiEntitas di bawah). Super Appa tidak pernah disaring,
@@ -1088,6 +1097,7 @@ export const FITUR_ENTITAS = [
   { grup: "Penjualan", fitur: [
     { key: "grosir", label: "Grosir" },
     { key: "toko-offline", label: "Toko Offline" },
+    { key: "pesanan-web", label: "Pesanan Web" },
     { key: "reseller", label: "Reseller" },
     { key: "pelanggan", label: "Pelanggan" },
     { key: "toko", label: "Toko Pengirim" },

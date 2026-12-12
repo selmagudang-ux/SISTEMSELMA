@@ -49,11 +49,18 @@ const adalahKasir = /^\/kasir(\/|$)/.test(window.location.pathname);
 // Dimuat malas supaya tidak menambah bundle utama.
 const MobileApp = React.lazy(() => import("./pages/mobile/MobileApp.jsx"));
 const adalahMobile = /^\/m(\/|$)/.test(window.location.pathname);
+// Web jualan publik per PT (/toko/<kode PT>) — tanpa login, barang dari Master Barang PT itu.
+const TokoApp = React.lazy(() => import("./pages/Toko.jsx"));
+const adalahToko = /^\/toko\/[^/]+/.test(window.location.pathname);
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <ErrorBoundary>
-      {adalahKasir ? (
+      {adalahToko ? (
+        <React.Suspense fallback={null}>
+          <TokoApp />
+        </React.Suspense>
+      ) : adalahKasir ? (
         <React.Suspense fallback={null}>
           <KasirApp />
         </React.Suspense>
