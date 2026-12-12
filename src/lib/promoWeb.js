@@ -9,7 +9,7 @@
 //     nilai,      // persen: 1-100 | nominal: Rp potongan per pcs | khusus: harga jual per pcs
 //     minPcs,     // hanya "grosir": minimal total pcs (boleh campur barang)
 //     cakupan,    // "semua" | "kategori" | "sku"  (tidak dipakai "info")
-//     kategori,   // daftar nama kategori (bila cakupan = "kategori")
+//     kategori,   // daftar KODE kategori seperti di sku_master.kategori (bila cakupan = "kategori")
 //     sku })      // daftar SKU (bila cakupan = "sku"; wajib untuk "khusus")
 //
 // Aturan harga (tidak ditumpuk): untuk tiap barang, harga = yang PALING MURAH di antara
@@ -86,9 +86,11 @@ export function promoBerlaku(p, hari = hariIniWib()) {
   return true;
 }
 
-// Apakah barang masuk cakupan promo. item: { sku, kategori }
+// Apakah barang masuk cakupan promo. item: { sku, kodeKategori }
+// kodeKategori = kode kategori mentah dari sku_master (bukan label tampilan), sama dengan yang
+// dibandingkan fungsi buat_pesanan_web di database. Kalau tidak ada, jatuh ke item.kategori.
 export function masukCakupan(p, item) {
-  if (p.cakupan === "kategori") return p.kategori.some((k) => kunci(k) === kunci(item.kategori));
+  if (p.cakupan === "kategori") return p.kategori.some((k) => kunci(k) === kunci(item.kodeKategori ?? item.kategori));
   if (p.cakupan === "sku") return p.sku.some((s) => kunci(s) === kunci(item.sku));
   return true;
 }
@@ -105,7 +107,7 @@ export function infoGrosir(promo, hari = hariIniWib()) {
   return g[0] || null;
 }
 
-// Harga satu barang untuk total keranjang `totalPcs`. item: { sku, kategori, ecer, grosir }
+// Harga satu barang untuk total keranjang `totalPcs`. item: { sku, kodeKategori, ecer, grosir }
 // Hasil: { harga, asal, promo }. asal = "ecer" | "grosir" | "persen" | "nominal" | "khusus".
 export function hargaBarang(item, totalPcs, promo, hari = hariIniWib()) {
   const ecer = Math.max(0, angka(item.ecer));
@@ -118,14 +120,14 @@ export function hargaBarang(item, totalPcs, promo, hari = hariIniWib()) {
     if (!promoBerlaku(p, hari) || p.jenis === "info") continue;
     if (!masukCakupan(p, item)) continue;
     if (p.jenis === "grosir") { if (angka(item.grosir) > 0 && totalPcs >= p.minPcs) coba(item.grosir, "grosir", p); }
-    else if (p.jenis === "persen") { if (p.nilai > 0 && p.nilai <= 100) coba(ecer * (1 - p.nilai / 100), "persen", p); }
+    else if (p.jenis === "persen") { if (p.nilai > 0 && p.nilai <= 100) coba((ecer * (100 - p.nilai)) / 100, "persen", p); }
     else if (p.jenis === "nominal") { if (p.nilai > 0) coba(ecer - p.nilai, "nominal", p); }
     else if (p.jenis === "khusus") { if (p.nilai > 0) coba(p.nilai, "khusus", p); }
   }
   return terbaik;
 }
 
-// Hitung seluruh keranjang. baris: [{ sku, kategori, ecer, grosir, jml }]
+// Hitung seluruh keranjang. baris: [{ sku, kodeKategori, ecer, grosir, jml }]
 // Hasil: { totalPcs, baris: [{...item, harga, hargaCoret, asal, promo, subtotal}], total, totalEcer, hemat, grosirAktif, kurangGrosir, minGrosir }
 //   hargaCoret = harga ecer kalau harga akhir lebih murah, selain itu null (untuk dicoret di tampilan).
 //   kurangGrosir = berapa pcs lagi supaya harga grosir berlaku (0 kalau sudah / tidak ada promo grosir).
