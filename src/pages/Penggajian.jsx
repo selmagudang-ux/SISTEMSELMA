@@ -777,7 +777,8 @@ export default function Penggajian({ session, master, showToast }) {
     const sentuh = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
     const pakaiBagikan = bisaBagikanBerkas && (sentuh || bagikanDesktop);
     // Tab dibuka lebih dulu (selagi masih "klik" admin) supaya tidak diblokir browser; isinya diisi sesudah slip dibuat.
-    const tab = pakaiBagikan ? null : window.open("", "_blank");
+    const dalamApk = typeof window.SelmaAndroid?.bagikanPdf === "function"; // aplikasi Android SISTEMSELMA v1.1+
+    const tab = pakaiBagikan || dalamApk ? null : window.open("", "_blank");
     setSibuk(`wa-${g.id}`);
     try {
       const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
@@ -810,6 +811,14 @@ export default function Penggajian({ session, master, showToast }) {
         "",
         "Terima kasih.",
       ].join("\n");
+      if (dalamApk) {
+        // Aplikasi Android: WebView tidak punya menu Bagikan file, jadi PDF diserahkan ke jembatan native (WhatsApp terbuka, PDF terlampir).
+        const bytes = new Uint8Array(await fileKirim.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        window.SelmaAndroid.bagikanPdf(fileKirim.name, btoa(bin), pesan);
+        return;
+      }
       if (pakaiBagikan && navigator.canShare?.({ files: semuaFile })) {
         try {
           await navigator.share({ files: semuaFile, text: pesan });
