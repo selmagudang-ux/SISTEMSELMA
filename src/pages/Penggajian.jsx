@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { bisa } from "../lib/constants";
 import QRCode from "qrcode";
-import { Lock, Save, Loader2, QrCode, Ban, Trash2, CheckCircle2, RefreshCw, Download, Calculator, Send, FileText, FileSpreadsheet, Paperclip } from "lucide-react";
+import { Lock, Save, Loader2, QrCode, Ban, Trash2, CheckCircle2, RefreshCw, Download, Calculator, Send, FileText, FileSpreadsheet, Paperclip, MessageCircle } from "lucide-react";
 import {
   PageHeader, EmptyState, Badge, Field, ModalShell, InputRupiah,
   inputClass, btnFilled, btnTonal, btnOutlined, btnText,
@@ -9,7 +9,7 @@ import {
 import {
   fmtRp, cekPasswordAdmin, daftarGaji, simpanDraftGaji, serahkanGaji,
   batalkanGaji, hapusGaji, tandaiGajiDiterimaAdmin, lingkupEntitas, kodeHoldingPasti, sb,
-  namaUsahaEntitas, alamatEntitas,
+  namaUsahaEntitas, alamatEntitas, normalisasiWa,
 } from "../lib/api";
 import { kodePengajuanDana } from "./PengajuanDana";
 import { unggahBukti, unggahBuktiBanyak } from "./AlurKas";
@@ -738,6 +738,50 @@ export default function Penggajian({ session, master, showToast }) {
   };
   const identitasGaji = () => ({ nama: namaUsahaEntitas(master, ent), alamat: alamatEntitas(master, ent) || [] });
 
+  // Kirim slip + bukti transfer ke WhatsApp karyawan. wa.me tidak bisa melampirkan file, jadi slip (PDF) diunggah
+  // dulu lalu tautannya ditaruh di pesan, bersama tautan bukti transfer yang sudah ada. Nomor dari Absensi > Data diri.
+  const kirimWaSlip = async (g) => {
+    const kar = peta.get(g.karyawan_id);
+    const n = normalisasiWa(kar?.no_hp);
+    // Tab dibuka lebih dulu (selagi masih "klik" admin) supaya tidak diblokir browser; isinya diisi sesudah slip terunggah.
+    const tab = window.open("", "_blank");
+    setSibuk(`wa-${g.id}`);
+    try {
+      let urlSlip = "";
+      try {
+        const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
+        const file = slipGajiSebagaiFile({ daftar: [{ gaji: g, karyawan: kar }], identitas: identitasGaji() });
+        urlSlip = await unggahBukti(file, `slip-gaji-wa-${crypto.randomUUID()}`);
+      } catch {
+        showToast?.("Slip gagal diunggah, pesan WhatsApp dibuat tanpa tautan slip.", "err");
+      }
+      const komponen = KOMPONEN.filter((c) => angka(g[c.k]) > 0).map((c) => `- ${c.l}: ${fmtRp(g[c.k])}`);
+      const bukti = buktiGaji.get(g.id) || [];
+      const pesan = [
+        "*SLIP GAJI*",
+        identitasGaji().nama,
+        "",
+        `Halo ${kar?.nama || ""}, berikut slip gaji kamu.`,
+        `Periode: ${labelPeriode(g.periode)}`,
+        ...(komponen.length ? ["", ...komponen] : []),
+        "",
+        `*Total: ${fmtRp(g.nominal)}*`,
+        ...(urlSlip ? ["", "Slip gaji (PDF):", urlSlip] : []),
+        ...(bukti.length ? ["", "Bukti transfer:", ...bukti] : []),
+        "",
+        "Terima kasih.",
+      ].join("\n");
+      const url = `https://wa.me/${n ? `62${n}` : ""}?text=${encodeURIComponent(pesan)}`;
+      if (tab) tab.location.href = url; else window.open(url, "_blank");
+      if (!n) showToast?.(`Nomor HP ${kar?.nama || "karyawan"} belum diisi (Absensi > Data diri). Pilih kontaknya sendiri di WhatsApp.`, "err");
+    } catch (e) {
+      if (tab) tab.close();
+      showToast?.(e?.message || "Gagal menyiapkan pesan WhatsApp.", "err");
+    } finally {
+      setSibuk(null);
+    }
+  };
+
   const unduhSlip = async (daftarGajiSlip) => {
     const daftar = daftarGajiSlip.filter((g) => g.status !== "batal").map((g) => ({ gaji: g, karyawan: peta.get(g.karyawan_id) }));
     if (daftar.length === 0) { showToast?.("Tidak ada gaji yang bisa dibuatkan slip.", "err"); return; }
@@ -1242,9 +1286,14 @@ export default function Penggajian({ session, master, showToast }) {
                         <td className="px-2 py-2"><Badge color={STATUS_WARNA[g.status]}>{STATUS_LABEL[g.status]}</Badge></td>
                         <td className="px-4 py-2 text-right">
                           {g.status !== "batal" && (
-                            <button className={btnText} disabled={!!sibuk} onClick={() => unduhSlip([g])}>
-                              <FileText size={14} /> Slip
-                            </button>
+                            <>
+                              <button className={btnText} disabled={!!sibuk} onClick={() => unduhSlip([g])}>
+                                <FileText size={14} /> Slip
+                              </button>
+                              <button className={btnText} disabled={!!sibuk} onClick={() => kirimWaSlip(g)} title="Kirim slip dan bukti transfer ke WhatsApp karyawan">
+                                {sibuk === `wa-${g.id}` ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} />} WA
+                              </button>
+                            </>
                           )}
                         </td>
                       </tr>
@@ -1305,9 +1354,14 @@ export default function Penggajian({ session, master, showToast }) {
                       <td className="px-4 py-2">
                         <div className="flex flex-wrap items-center justify-end gap-1">
                           {g.status !== "batal" && (
-                            <button className={btnText} disabled={sibuk === "slip"} onClick={() => unduhSlip([g])}>
-                              <FileText size={14} /> Slip
-                            </button>
+                            <>
+                              <button className={btnText} disabled={sibuk === "slip"} onClick={() => unduhSlip([g])}>
+                                <FileText size={14} /> Slip
+                              </button>
+                              <button className={btnText} disabled={!!sibuk} onClick={() => kirimWaSlip(g)} title="Kirim slip dan bukti transfer ke WhatsApp karyawan">
+                                {sibuk === `wa-${g.id}` ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} />} WA
+                              </button>
+                            </>
                           )}
                           <AksiGaji g={g} />
                         </div>
