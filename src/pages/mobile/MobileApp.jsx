@@ -338,6 +338,7 @@ export default function MobileApp() {
             <div className="font-bold text-base leading-tight truncate">{judul}</div>
             <div className="text-[11px] text-md-on-surface-variant truncate">
               {session.nama || session.username} · {session.entitas || "OPS"}
+              {window.SelmaAndroid?.versi ? ` · v${window.SelmaAndroid.versi()}` : ""}
             </div>
           </div>
         </div>
