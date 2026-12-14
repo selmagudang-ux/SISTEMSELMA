@@ -1,18 +1,12 @@
 // Teks versi yang ditampilkan di Beranda versi HP (/m).
-//  - "web <id>"  = id build web yang sedang dipakai (berubah tiap deploy, lihat vite.config.js).
-//  - "APK v1.x"  = versi aplikasi Android kalau dibuka dari APK dan APK-nya punya fungsi versi().
-//  - "APK (versi tidak terbaca)" = dibuka dari APK tapi APK-nya belum punya fungsi versi() (perlu build APK baru).
+// Hanya versi aplikasi Android ("APK v1.x"), dan hanya kalau dibuka dari APK yang punya fungsi versi().
+// Di browser / PWA, atau APK lama tanpa fungsi versi(), hasilnya string kosong (tidak ada yang ditampilkan).
 export function teksVersi() {
-  const web = typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev";
-  let apk = "";
   try {
     const a = window.SelmaAndroid;
-    if (a) {
-      const v = typeof a.versi === "function" ? a.versi() : "";
-      apk = v ? ` · APK v${v}` : " · APK (versi tidak terbaca)";
-    }
+    const v = a && typeof a.versi === "function" ? a.versi() : "";
+    return v ? `APK v${v}` : "";
   } catch {
-    apk = " · APK (versi tidak terbaca)";
+    return "";
   }
-  return `web ${web}${apk}`;
 }
