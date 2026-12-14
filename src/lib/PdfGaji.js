@@ -186,9 +186,17 @@ export function buatPdfSlipGaji({ daftar, identitas }) {
     doc.setLineWidth(0.2);
     doc.line(M, yTtd + 22, M + 28, yTtd + 22);
     doc.line(W - M - 28, yTtd + 22, W - M, yTtd + 22);
+    if (identitas?.ttd) {
+      try {
+        const p = doc.getImageProperties(identitas.ttd);
+        const skala = Math.min(28 / p.width, 17 / p.height);
+        const lebar = p.width * skala, tinggi = p.height * skala;
+        doc.addImage(identitas.ttd, "JPEG", W - M - 14 - lebar / 2, yTtd + 21 - tinggi, lebar, tinggi);
+      } catch { /* gambar rusak: garis tanda tangan tetap kosong */ }
+    }
     doc.setFontSize(7.5);
     doc.text(bersih(k?.nama || ""), M + 14, yTtd + 26, { align: "center" });
-    doc.text(bersih(identitas?.nama || ""), W - M - 14, yTtd + 26, { align: "center" });
+    doc.text(bersih(identitas?.namaPemberi || identitas?.nama || ""), W - M - 14, yTtd + 26, { align: "center" });
 
     // Footer
     doc.setTextColor(...GREY_TEXT);

@@ -6,7 +6,7 @@ import {
   PageHeader, EmptyState, Badge, Field, ModalShell, InputRupiah,
   inputClass, btnFilled, btnTonal, btnOutlined, btnText,
 } from "../components/ui";
-import { sbUploadFoto,
+import { pengaturanEntitas, sbUploadFoto,
   fmtRp, cekPasswordAdmin, daftarGaji, simpanDraftGaji, serahkanGaji,
   batalkanGaji, hapusGaji, tandaiGajiDiterimaAdmin, lingkupEntitas, kodeHoldingPasti, sb,
   namaUsahaEntitas, alamatEntitas, normalisasiWa,
@@ -745,7 +745,10 @@ export default function Penggajian({ session, master, showToast }) {
     const st = { aktif: "Semua kecuali batal", diterima: "Sudah diterima", belum: "Belum diterima (draft/diserahkan)", semua: "Semua termasuk batal" }[lapStatus];
     return `${namaPT} | Periode: ${lapPeriode ? labelPeriode(lapPeriode) : "Semua"} | Status: ${st}${lapKaryawan ? ` | Karyawan: ${peta.get(lapKaryawan)?.nama || ""}` : ""}`;
   };
-  const identitasGaji = () => ({ nama: namaUsahaEntitas(master, ent), alamat: alamatEntitas(master, ent) || [] });
+  const identitasGaji = () => {
+    const set = pengaturanEntitas(master, ent);
+    return { nama: namaUsahaEntitas(master, ent), alamat: alamatEntitas(master, ent) || [], ttd: set.ttd_gaji, namaPemberi: set.ttd_nama };
+  };
 
   // Kirim slip gaji sebagai FILE PDF (bukan tautan) ke WhatsApp karyawan, satu per satu. Nomor dari Absensi > Data diri.
   //  - Nomor terisi: PDF terunduh + chat WhatsApp nomor itu terbuka dengan teksnya; PDF dilampirkan manual.

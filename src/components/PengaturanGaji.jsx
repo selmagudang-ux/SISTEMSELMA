@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { Save, Loader2 } from "lucide-react";
 import { EmptyState, InputRupiah, inputClass, btnFilled } from "./ui";
 import { daftarPengaturanGaji, simpanPengaturanGaji } from "../lib/gajiOtomatis";
+import TtdPengirim from "./TtdPengirim";
 
 // Tab "Pengaturan Gaji" di menu Penggajian: gaji pokok, premi jabatan, dan premi kehadiran per
 // karyawan, yang dipakai tombol "Hitung otomatis". Datanya hanya lewat Edge Function gaji-admin
@@ -120,6 +121,7 @@ export default function PengaturanGaji({ pw, ent, karyawan, readOnly, showToast,
 
   return (
     <div>
+      {!readOnly && <TtdPengirim ent={ent} showToast={showToast} />}
       <div className="bg-md-container-high rounded-md-xl px-4 py-3 mb-4 text-xs text-md-on-surface-variant space-y-1">
         <p className="text-sm font-medium text-md-on-surface">Jadwal gajian</p>
         <p>• <b>Harian</b>: dibayar mingguan, tiap Sabtu atau Minggu (gaji pokok per hari masuk).</p>
