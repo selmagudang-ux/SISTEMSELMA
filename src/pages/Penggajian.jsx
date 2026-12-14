@@ -820,7 +820,9 @@ export default function Penggajian({ session, master, showToast }) {
         const bytes = new Uint8Array(await fileKirim.arrayBuffer());
         let bin = "";
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-        window.SelmaAndroid.bagikanPdf(fileKirim.name, btoa(bin), pesan);
+        // APK 1.2+: langsung ke chat nomor karyawan. APK lama / nomor kosong: pilih kontak sendiri.
+        if (n && typeof window.SelmaAndroid.bagikanPdfKe === "function") window.SelmaAndroid.bagikanPdfKe(`62${n}`, fileKirim.name, btoa(bin), pesan);
+        else window.SelmaAndroid.bagikanPdf(fileKirim.name, btoa(bin), pesan);
         return;
       }
       // Browser HP + nomor terisi: PDF (slip + bukti) diunggah, lalu chat nomor itu dibuka berisi tautannya.
