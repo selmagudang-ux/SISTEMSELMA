@@ -6,7 +6,7 @@ import {
   PageHeader, EmptyState, Badge, Field, ModalShell, InputRupiah,
   inputClass, btnFilled, btnTonal, btnOutlined, btnText,
 } from "../components/ui";
-import {
+import { sbUploadFoto,
   fmtRp, cekPasswordAdmin, daftarGaji, simpanDraftGaji, serahkanGaji,
   batalkanGaji, hapusGaji, tandaiGajiDiterimaAdmin, lingkupEntitas, kodeHoldingPasti, sb,
   namaUsahaEntitas, alamatEntitas, normalisasiWa,
@@ -819,6 +819,22 @@ export default function Penggajian({ session, master, showToast }) {
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
         window.SelmaAndroid.bagikanPdf(fileKirim.name, btoa(bin), pesan);
         return;
+      }
+      // Browser HP + nomor terisi: PDF (slip + bukti) diunggah, lalu chat nomor itu dibuka berisi tautannya.
+      if (sentuh && n) {
+        try {
+          const acak = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+          const tautan = await sbUploadFoto(fileKirim, `slip-gaji/${acak}.pdf`);
+          const teks = pesan.replace(
+            `(file PDF${jmlBukti ? ", termasuk bukti transfer," : ""} terlampir).`,
+            `(PDF${jmlBukti ? " beserta bukti transfer" : ""}) di tautan ini:\n${tautan}`
+          );
+          const urlWa = `https://wa.me/62${n}?text=${encodeURIComponent(teks)}`;
+          if (tab) tab.location.href = urlWa; else window.location.href = urlWa;
+          return;
+        } catch {
+          showToast?.("Gagal mengunggah PDF. PDF diunduh, lampirkan manual di chat.", "err");
+        }
       }
       if (pakaiBagikan && navigator.canShare?.({ files: semuaFile })) {
         try {
