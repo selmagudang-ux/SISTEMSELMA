@@ -1,5 +1,6 @@
 import { BellRing, ChevronRight, LayoutGrid } from "lucide-react";
 import { punyaLayar, rapikanLabel } from "./mobileMenu";
+import { teksVersi } from "../../lib/teksVersi";
 
 // Layar Beranda versi HP (/m): sapaan + semua menu tingkat atas, sama dengan sidebar versi web.
 // Menu yang layar HP-nya belum jadi tampil redup ("Segera hadir").
@@ -11,6 +12,7 @@ export default function Beranda({ session, tree, buka, badges = {}, perlu = [], 
         <div className="text-xs opacity-80">Selamat datang</div>
         <div className="text-lg font-bold leading-tight">{session.nama || session.username}</div>
         <div className="text-xs opacity-80 mt-0.5">SELMA ERP · Versi HP</div>
+        <div className="text-[11px] opacity-70 mt-0.5 break-words">{teksVersi()}</div>
       </div>
 
       {perlu.length > 0 && (

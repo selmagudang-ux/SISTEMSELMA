@@ -128,25 +128,6 @@ function DaftarMenu({ jejak, path, buka, badges = {} }) {
   );
 }
 
-// Teks versi di header HP: selalu tampil.
-//  - "web <id>"  = id build web yang sedang dipakai (berubah tiap deploy, lihat vite.config.js).
-//  - "APK v1.x"  = versi aplikasi Android kalau dibuka dari APK dan APK-nya punya fungsi versi().
-//  - "APK (versi tidak terbaca)" = dibuka dari APK tapi APK-nya belum punya fungsi versi() (perlu build APK baru).
-function teksVersi() {
-  const web = typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev";
-  let apk = "";
-  try {
-    const a = window.SelmaAndroid;
-    if (a) {
-      const v = typeof a.versi === "function" ? a.versi() : "";
-      apk = v ? ` · APK v${v}` : " · APK (versi tidak terbaca)";
-    }
-  } catch {
-    apk = " · APK (versi tidak terbaca)";
-  }
-  return `web ${web}${apk}`;
-}
-
 export default function MobileApp() {
   // Sesi tab, atau dipulihkan dari "Ingat saya di HP ini" (7 hari) — mis. saat dibuka dari ketukan notifikasi.
   const [session, setSession] = useState(() => pulihkanSesiIngat());
@@ -357,7 +338,6 @@ export default function MobileApp() {
             <div className="font-bold text-base leading-tight truncate">{judul}</div>
             <div className="text-[11px] text-md-on-surface-variant truncate">
               {session.nama || session.username} · {session.entitas || "OPS"}
-              {` · ${teksVersi()}`}
             </div>
           </div>
         </div>
