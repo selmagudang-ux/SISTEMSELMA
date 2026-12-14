@@ -748,8 +748,8 @@ export default function Penggajian({ session, master, showToast }) {
   const identitasGaji = () => ({ nama: namaUsahaEntitas(master, ent), alamat: alamatEntitas(master, ent) || [] });
 
   // Kirim slip gaji sebagai FILE PDF (bukan tautan) ke WhatsApp karyawan, satu per satu. Nomor dari Absensi > Data diri.
-  //  - HP/tablet: lembar "Bagikan" terbuka dengan PDF sudah terlampir; pilih WhatsApp lalu kontaknya.
-  //  - Komputer: PDF terunduh + WhatsApp Web terbuka dengan nomor & teks; lampirkan PDF-nya (klip > Dokumen) lalu kirim.
+  //  - Nomor terisi: PDF terunduh + chat WhatsApp nomor itu terbuka dengan teksnya; PDF dilampirkan manual.
+  //  - Nomor kosong (HP): lembar "Bagikan" dengan PDF terlampir; pilih kontaknya sendiri.
   // Slip + bukti transfer digabung jadi SATU file PDF (slip di halaman pertama, bukti di halaman berikutnya),
   // jadi cukup satu lampiran di WhatsApp. Bukti yang gagal diambil/digabung dikirim sebagai tautan di teks.
   const ambilBuktiUntukGabung = async (url) => {
@@ -775,7 +775,8 @@ export default function Penggajian({ session, master, showToast }) {
     const kar = peta.get(g.karyawan_id);
     const n = normalisasiWa(kar?.no_hp);
     const sentuh = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
-    const pakaiBagikan = bisaBagikanBerkas && (sentuh || bagikanDesktop);
+    // Nomor sudah ada -> langsung buka chat nomor itu (menu "Bagikan" tidak bisa diberi nomor tujuan).
+    const pakaiBagikan = !n && bisaBagikanBerkas && (sentuh || bagikanDesktop);
     // Tab dibuka lebih dulu (selagi masih "klik" admin) supaya tidak diblokir browser; isinya diisi sesudah slip dibuat.
     const dalamApk = typeof window.SelmaAndroid?.bagikanPdf === "function"; // aplikasi Android SISTEMSELMA v1.1+
     const tab = pakaiBagikan || dalamApk ? null : window.open("", "_blank");
