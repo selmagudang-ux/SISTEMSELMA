@@ -6,7 +6,7 @@ import { logout, pulihkanSesiIngat } from "../../lib/auth";
 import { lepasPushServer } from "../../lib/pushNotif";
 import TombolNotif from "./TombolNotif";
 import { NAV, allowedMenus, filterNavByAllowed, fiturMatiEntitas, setAksesRole } from "../../lib/constants";
-import { sb } from "../../lib/api";
+import { sb, ENTITAS_HOLDING, kodeHoldingPasti, namaStoreEntitas } from "../../lib/api";
 import { cariLayar, kunciLayar, punyaLayar, rapikanLabel } from "./mobileMenu";
 import Beranda from "./Beranda";
 import useNotifHp from "./useNotifHp";
@@ -128,11 +128,21 @@ function DaftarMenu({ jejak, path, buka, badges = {} }) {
   );
 }
 
+// Ganti label grup "Store Selma" (key "store-selma-group") dengan nama Store PT akun yang login
+// (diatur di Kelola Perusahaan) — sama dengan sidebar versi komputer.
+function gantiLabelStore(nodes, label) {
+  return nodes.map((n) => {
+    if (n.key === "store-selma-group") return { ...n, label };
+    return n.children ? { ...n, children: gantiLabelStore(n.children, label) } : n;
+  });
+}
+
 export default function MobileApp() {
   // Sesi tab, atau dipulihkan dari "Ingat saya di HP ini" (7 hari) — mis. saat dibuka dari ketukan notifikasi.
   const [session, setSession] = useState(() => pulihkanSesiIngat());
   const [aksesSiap, setAksesSiap] = useState(false);
   const [fitur, setFitur] = useState([]); // baris master_data tipe entitas_fitur (fitur yang dimatikan per PT)
+  const [profil, setProfil] = useState({ entitas: [], entitas_set: [] }); // daftar PT + profilnya (nama Store dari Kelola Perusahaan)
   const [path, setPath] = useState(bacaPath);
   const [layarMuat, setLayarMuat] = useState(null); // { kunci, Komponen } layar yang sudah dimuat
 
@@ -142,11 +152,14 @@ export default function MobileApp() {
     if (!session) return undefined;
     let batal = false;
     setAksesSiap(false);
-    sb("master_data?tipe=in.(role_akses,entitas_fitur)&select=tipe,kode,label", { timeoutMs: 10000 })
+    sb("master_data?tipe=in.(role_akses,entitas_fitur,entitas,entitas_set)&select=tipe,kode,label", { timeoutMs: 10000 })
       .then((rows) => {
         const daftar = Array.isArray(rows) ? rows : [];
         setAksesRole(daftar.filter((r) => r.tipe === "role_akses"));
-        if (!batal) setFitur(daftar.filter((r) => r.tipe === "entitas_fitur"));
+        if (!batal) {
+          setFitur(daftar.filter((r) => r.tipe === "entitas_fitur"));
+          setProfil({ entitas: daftar.filter((r) => r.tipe === "entitas"), entitas_set: daftar.filter((r) => r.tipe === "entitas_set") });
+        }
       })
       .catch(() => {
         setAksesRole([]); // gagal muat -> aturan bawaan role
@@ -169,9 +182,12 @@ export default function MobileApp() {
   // Menu tingkat atas yang boleh dibuka.
   const tree = useMemo(() => {
     if (!session || !aksesSiap) return [];
-    const t = filterNavByAllowed(NAV, bolehMenu, session.role);
+    const asli = filterNavByAllowed(NAV, bolehMenu, session.role);
+    // PT selain Holding: grup "Store Selma" tampil sebagai nama Store PT akun ini.
+    const bukanHolding = session.entitas && session.entitas !== ENTITAS_HOLDING && session.entitas !== kodeHoldingPasti(profil.entitas, profil.entitas_set);
+    const t = bukanHolding ? gantiLabelStore(asli, namaStoreEntitas(profil, session.entitas)) : asli;
     return bolehMenu.includes("sku-harga") ? [...t, MENU_KALKULATOR] : t;
-  }, [session, aksesSiap, bolehMenu]);
+  }, [session, aksesSiap, bolehMenu, profil]);
 
   // Notifikasi dalam aplikasi: pengajuan dana & permintaan stok yang menunggu persetujuan (lihat useNotifHp.js).
   const { badges, perlu, banner, tutupBanner } = useNotifHp(aksesSiap ? session : null, bolehMenu);
