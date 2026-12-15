@@ -6,6 +6,7 @@ import PotongGambar from "../components/PotongGambar";
 import { JENIS_PROMO, MIN_GROSIR_DEFAULT, periksaPromo } from "../lib/promoWeb";
 
 const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-1.5";
+const TOKO_ORIGIN = "https://selmastore.vercel.app"; // sama dengan TOKO_ORIGIN di PesananWeb.jsx
 const WARNA_BAWAAN = "#004aad";
 const WARNA_PILIHAN = ["#004aad", "#0f766e", "#15803d", "#b45309", "#b91c1c", "#9d174d", "#6d28d9", "#1f2937"];
 // Terang relatif 0 (hitam) – 1 (putih); dipakai untuk menolak warna yang terlalu terang untuk tulisan putih.
@@ -190,6 +191,22 @@ export default function PengaturanTampilanWeb({ showToast }) {
     } catch (e) { showToast?.(e.message, "err"); } finally { setProses(false); }
   };
 
+  const linkToko = `${TOKO_ORIGIN}/toko/${encodeURIComponent(ent.toLowerCase())}`;
+  const salinLink = async () => {
+    try {
+      await navigator.clipboard.writeText(linkToko);
+    } catch {
+      // Cadangan kalau clipboard diblokir: pilih teks lewat elemen sementara.
+      const t = document.createElement("textarea");
+      t.value = linkToko;
+      document.body.appendChild(t);
+      t.select();
+      try { document.execCommand("copy"); } catch { /* biarkan */ }
+      document.body.removeChild(t);
+    }
+    showToast?.("Link toko disalin.");
+  };
+
   if (galat) return <p className="text-sm text-red-500">{galat}</p>;
   if (!f) return <p className="text-sm">Memuat…</p>;
   return (
@@ -198,6 +215,16 @@ export default function PengaturanTampilanWeb({ showToast }) {
         <h2 className="text-lg font-bold">Tampilan web jualan</h2>
         <p>Mengatur Beranda web jualan <b>{ent}</b>. Perubahan baru tampil ke pembeli setelah menekan Simpan di bawah.</p>
       </div>
+
+      <section className="space-y-2">
+        <div className="font-semibold">Link toko</div>
+        <p className="text-xs">Alamat web jualan {ent}. Salin lalu bagikan ke pembeli (WhatsApp, bio Instagram/TikTok, dan sebagainya).</p>
+        <div className="flex items-center gap-2">
+          <input readOnly value={linkToko} onFocus={(e) => e.target.select()} className={KOLOM} />
+          <button type="button" onClick={salinLink} className="shrink-0 rounded-lg bg-blue-600 text-white px-3 py-1.5">Salin</button>
+          <a href={linkToko} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded-lg border border-slate-500 px-3 py-1.5">Buka</a>
+        </div>
+      </section>
 
       <section className="space-y-2">
         <div className="font-semibold">Warna tema</div>
