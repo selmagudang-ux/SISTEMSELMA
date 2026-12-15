@@ -14,6 +14,14 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, n
 // Data yang dibaca: sku_master, sku_stok, items (hanya sku/foto_url), master_data — semuanya GET dengan anon key.
 const JUMLAH_GROSIR = 24;
 
+// Warna tema toko (diatur admin di Tampilan Web). Dipakai lewat variabel CSS --toko dan --toko2 (versi lebih terang).
+const WARNA_BAWAAN = "#004aad";
+const terangkan = (hex, f = 0.3) => {
+  const n = parseInt(hex.slice(1), 16);
+  const m = (c) => Math.round(c + (255 - c) * f).toString(16).padStart(2, "0");
+  return "#" + m((n >> 16) & 255) + m((n >> 8) & 255) + m(n & 255);
+};
+
 const fmtRp = (n) => "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
 
 async function ambil(path, halaman = 1000) {
@@ -78,7 +86,7 @@ const tglPanjang = (iso) => {
   const [y, m, d] = String(iso || "").split("-").map(Number);
   return y && m && d ? new Date(y, m - 1, d).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "";
 };
-const TAUTAN = "text-[#004aad] font-semibold underline";
+const TAUTAN = "text-[color:var(--toko,#004aad)] font-semibold underline";
 
 function HalamanPromo({ promo, onBelanja }) {
   return (
@@ -94,7 +102,7 @@ function HalamanPromo({ promo, onBelanja }) {
           </div>
         </article>
       ))}
-      <button onClick={onBelanja} className="w-full rounded-xl bg-[#004aad] text-white font-semibold py-3">Belanja sekarang</button>
+      <button onClick={onBelanja} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3">Belanja sekarang</button>
     </div>
   );
 }
@@ -105,7 +113,7 @@ function HalamanTentang({ nama, teks, onBelanja }) {
       <h2 className="font-bold text-lg">Tentang Kami</h2>
       <p className="font-semibold">{nama}</p>
       {teks ? <p className="text-sm text-stone-700 whitespace-pre-line">{teks}</p> : <p className="text-sm text-stone-500">Informasi tentang toko belum diisi.</p>}
-      <button onClick={onBelanja} className="rounded-xl bg-[#004aad] text-white font-semibold px-5 py-3">Lihat produk</button>
+      <button onClick={onBelanja} className="rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold px-5 py-3">Lihat produk</button>
     </div>
   );
 }
@@ -125,7 +133,7 @@ function HalamanKontak({ profil, info }) {
           <ul className="flex flex-wrap gap-x-4 gap-y-1">{medsos.map((m) => <li key={m.k}><a href={m.url} target="_blank" rel="noopener noreferrer" className={TAUTAN}>{m.label}</a></li>)}</ul>
         </div>
       )}
-      {profil.wa && <a href={`https://wa.me/${profil.wa}`} className="flex items-center justify-center gap-2 rounded-xl bg-[#004aad] text-white font-semibold py-3"><MessageCircle size={18} /> Chat WhatsApp</a>}
+      {profil.wa && <a href={`https://wa.me/${profil.wa}`} className="flex items-center justify-center gap-2 rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3"><MessageCircle size={18} /> Chat WhatsApp</a>}
     </div>
   );
 }
@@ -196,7 +204,7 @@ export default function Toko() {
   const [kirim, setKirim] = useState({ proses: false, galat: "", hasil: null });
   const [kodePt, setKodePt] = useState("");
   const [halaman, setHalaman] = useState("beranda"); // beranda | produk
-  const [hiasan, setHiasan] = useState({ banner: [], spesial: [], rekomendasi: [], promo: [], alamat: "", jam: "", tentang: "", medsos: {} }); // pengaturan Tampilan Web dari admin
+  const [hiasan, setHiasan] = useState({ banner: [], spesial: [], rekomendasi: [], promo: [], alamat: "", jam: "", tentang: "", medsos: {}, warna: "" }); // pengaturan Tampilan Web dari admin
   const [laris, setLaris] = useState([]); // urutan SKU terlaris (web + grosir) dari fungsi produk_terlaris_web
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
@@ -220,7 +228,8 @@ export default function Toko() {
         };
         const [sku, tp, foto, larisSku] = await Promise.all([
           ambil(`sku_master?select=sku,kategori,subkategori,model,warna,ukuran,ecer,grosir,nama,nonaktif,sku_stok!inner(stok)&sku_stok.entitas=eq.${encodeURIComponent(kode)}&order=sku`),
-          ambil(`toko_pembayaran?select=wa,banner,spesial,rekomendasi,promo,alamat,jam,tentang,medsos&entitas=eq.${encodeURIComponent(kode)}`)
+          ambil(`toko_pembayaran?select=wa,banner,spesial,rekomendasi,promo,alamat,jam,tentang,medsos,warna&entitas=eq.${encodeURIComponent(kode)}`)
+            .catch(() => ambil(`toko_pembayaran?select=wa,banner,spesial,rekomendasi,promo,alamat,jam,tentang,medsos&entitas=eq.${encodeURIComponent(kode)}`))
             .catch(() => ambil(`toko_pembayaran?select=wa,banner,spesial,rekomendasi&entitas=eq.${encodeURIComponent(kode)}`))
             .catch(() => ambil(`toko_pembayaran?select=wa&entitas=eq.${encodeURIComponent(kode)}`))
             .catch(() => []),
@@ -259,7 +268,7 @@ export default function Toko() {
           banner: daftarArr(h.banner), spesial: daftarArr(h.spesial), rekomendasi: daftarArr(h.rekomendasi),
           promo: daftarArr(h.promo).filter((x) => x && x.judul),
           alamat: String(h.alamat || "").trim(), jam: String(h.jam || "").trim(), tentang: String(h.tentang || "").trim(),
-          medsos: h.medsos && typeof h.medsos === "object" && !Array.isArray(h.medsos) ? h.medsos : {},
+          medsos: h.medsos && typeof h.medsos === "object" && !Array.isArray(h.medsos) ? h.medsos : {}, warna: String(h.warna || "").trim(),
         });
         document.title = namaStoreEntitas(set, kode);
         setStatus("siap");
@@ -358,7 +367,7 @@ export default function Toko() {
       <button key={g.key} onClick={() => { setBuka(g.key); setFotoSku(null); }} className={`text-left ${kelas}`}>
         <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
           {foto ? <img src={foto} alt="" loading="lazy" className="w-full h-full object-cover" /> : <ShoppingBag className="text-stone-300" size={32} />}
-          {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[#004aad] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
+          {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[color:var(--toko,#004aad)] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
         </div>
         <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
         <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}</div>
@@ -397,7 +406,7 @@ export default function Toko() {
       </button>
       <button aria-label={`Kurangi ${label}`} onClick={() => ubah(p, jml(p) - 1)} className="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center"><Minus size={16} /></button>
       <input aria-label={`Jumlah ${label}`} inputMode="numeric" value={jml(p) || ""} placeholder="0" onChange={(e) => ubah(p, Number(e.target.value.replace(/\D/g, "")))} className="w-12 text-center font-semibold text-base border-b border-stone-300 bg-white text-stone-900" />
-      <button aria-label={`Tambah ${label}`} onClick={() => ubah(p, jml(p) + 1)} className="w-10 h-10 rounded-full bg-[#004aad] text-white flex items-center justify-center"><Plus size={16} /></button>
+      <button aria-label={`Tambah ${label}`} onClick={() => ubah(p, jml(p) + 1)} className="w-10 h-10 rounded-full bg-[color:var(--toko,#004aad)] text-white flex items-center justify-center"><Plus size={16} /></button>
     </div>
   );
 
@@ -407,9 +416,10 @@ export default function Toko() {
 
   const fotoBesar = produkDibuka && (produkDibuka.isi.find((p) => p.sku === fotoSku)?.foto || produkDibuka.isi.find((p) => p.foto)?.foto);
 
+  const warnaToko = /^#[0-9a-f]{6}$/i.test(hiasan.warna) ? hiasan.warna : WARNA_BAWAAN;
   return (
-    <div className="min-h-screen bg-white text-stone-900" style={{ colorScheme: "light" }}>
-      <header className="bg-[#004aad] text-white">
+    <div className="min-h-screen bg-white text-stone-900" style={{ colorScheme: "light", "--toko": warnaToko, "--toko2": terangkan(warnaToko) }}>
+      <header className="bg-[color:var(--toko,#004aad)] text-white">
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
           <h1 className="text-xl font-bold">{profil.nama}</h1>
           <div className="flex items-center gap-2 shrink-0">
@@ -425,7 +435,7 @@ export default function Toko() {
         <div className="max-w-6xl mx-auto px-4 pt-2.5">
           <div className="flex gap-5 text-sm font-semibold overflow-x-auto" style={{ scrollbarWidth: "none" }}>
             {MENU.map(([k, label]) => (
-              <button key={k} onClick={() => pindahHal(k)} className={`pb-2 border-b-2 whitespace-nowrap ${k === hal ? "border-[#004aad] text-[#004aad]" : "border-transparent text-stone-500"}`}>
+              <button key={k} onClick={() => pindahHal(k)} className={`pb-2 border-b-2 whitespace-nowrap ${k === hal ? "border-[color:var(--toko,#004aad)] text-[color:var(--toko,#004aad)]" : "border-transparent text-stone-500"}`}>
                 {label}{k === "promo" && promoAktif.length > 0 && <span className="ml-1 rounded-full bg-red-500 text-white text-[10px] px-1.5 py-0.5 align-middle">{promoAktif.length}</span>}
               </button>
             ))}
@@ -451,17 +461,17 @@ export default function Toko() {
           : hal === "beranda" ? (
           <div className="space-y-6">
             {hiasan.banner.length > 0 ? <Banner daftar={hiasan.banner} /> : (
-              <section className="rounded-2xl bg-gradient-to-br from-[#004aad] to-[#2a7de1] text-white p-5">
+              <section className="rounded-2xl bg-gradient-to-br from-[color:var(--toko,#004aad)] to-[color:var(--toko2,#2a7de1)] text-white p-5">
                 <h2 className="text-xl font-bold">{profil.nama}</h2>
                 <p className="text-sm mt-1 opacity-90">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
-                <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[#004aad] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
+                <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[color:var(--toko,#004aad)] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
               </section>
             )}
             {[["Produk Spesial", grupSpesial], ["Produk Terbaru", grupBaru], ["Produk Terlaris", grupLaris]].map(([judul, isi]) => isi.length > 0 && (
               <section key={judul}>
                 <div className="flex items-baseline justify-between mb-2">
                   <h2 className="font-bold text-lg">{judul}</h2>
-                  <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="text-sm text-[#004aad] font-semibold">Lihat semua</button>
+                  <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold">Lihat semua</button>
                 </div>
                 <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0"))}</div>
               </section>
@@ -492,7 +502,7 @@ export default function Toko() {
 
       {totalPcs > 0 && !buka && (
         <div className="fixed bottom-0 inset-x-0 bg-white border-t border-stone-200 px-4 py-3">
-          <button onClick={() => { setKirim({ proses: false, galat: "", hasil: null }); setBuka("keranjang"); }} className="max-w-xl mx-auto w-full flex items-center justify-between gap-3 rounded-xl bg-[#004aad] text-white px-4 py-3 font-semibold">
+          <button onClick={() => { setKirim({ proses: false, galat: "", hasil: null }); setBuka("keranjang"); }} className="max-w-xl mx-auto w-full flex items-center justify-between gap-3 rounded-xl bg-[color:var(--toko,#004aad)] text-white px-4 py-3 font-semibold">
             <span>Keranjang ({totalPcs} pcs)</span>
             <span>{fmtRp(total)}</span>
           </button>
@@ -514,14 +524,14 @@ export default function Toko() {
               <>
                 {fotoBesar && <img src={fotoBesar} alt={produkDibuka.judul} className="w-full max-h-80 object-contain bg-stone-100 rounded-lg mb-2" />}
                 {produkDibuka.isi.map((p) => barisJumlah(p, p.varian))}
-                <button onClick={() => setBuka(null)} className="w-full mt-4 rounded-xl bg-[#004aad] text-white font-semibold py-3">Selesai pilih</button>
+                <button onClick={() => setBuka(null)} className="w-full mt-4 rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3">Selesai pilih</button>
               </>
             ) : kirim.hasil ? (
               <div className="text-center py-8">
                 <p className="text-lg font-bold">Pesanan {kirim.hasil.nomor} diterima</p>
                 <p className="text-sm text-stone-600 mt-2 mb-4">Admin akan menghubungi WhatsApp kamu untuk ongkir dan total akhir. Kamu bisa lihat cara bayar di bawah.</p>
                 <BayarPesanan nomor={kirim.hasil.nomor} wa={pembeli.wa} />
-                <button onClick={() => setBuka("pesanan")} className="w-full mt-4 text-sm text-[#004aad] font-semibold">Lihat semua pesanan saya</button>
+                <button onClick={() => setBuka("pesanan")} className="w-full mt-4 text-sm text-[color:var(--toko,#004aad)] font-semibold">Lihat semua pesanan saya</button>
               </div>
             ) : baris.length === 0 ? (
               <p className="text-stone-500 py-8 text-center">Keranjang kosong.</p>
@@ -542,13 +552,13 @@ export default function Toko() {
                 ))}
                 {!lengkap && (pembeli.nama || pembeli.wa || pembeli.alamat) && <p role="alert" className="text-sm text-red-600 mt-2">{masalah}</p>}
                 {lengkap && (
-                  <button onClick={pesanLangsung} disabled={kirim.proses} className="w-full rounded-xl bg-[#004aad] text-white font-semibold py-3 mt-3 disabled:opacity-60">{kirim.proses ? "Mengirim…" : "Pesan sekarang"}</button>
+                  <button onClick={pesanLangsung} disabled={kirim.proses} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3 mt-3 disabled:opacity-60">{kirim.proses ? "Mengirim…" : "Pesan sekarang"}</button>
                 )}
                 {kirim.galat && <p role="alert" className="text-sm text-red-600 mt-2">{kirim.galat}</p>}
                 {!profil.wa ? (
                   <p className="text-sm text-red-600">Nomor WhatsApp toko belum diisi.</p>
                 ) : lengkap ? (
-                  <a href={`https://wa.me/${profil.wa}?text=${encodeURIComponent(pesan)}`} className="flex items-center justify-center gap-2 rounded-xl border border-[#004aad] text-[#004aad] font-semibold py-3 mt-2"><MessageCircle size={18} /> Pesan lewat WhatsApp</a>
+                  <a href={`https://wa.me/${profil.wa}?text=${encodeURIComponent(pesan)}`} className="flex items-center justify-center gap-2 rounded-xl border border-[color:var(--toko,#004aad)] text-[color:var(--toko,#004aad)] font-semibold py-3 mt-2"><MessageCircle size={18} /> Pesan lewat WhatsApp</a>
                 ) : (
                   <p className="text-sm text-stone-500 mt-3">Isi nama, nomor WhatsApp, dan alamat untuk memesan.</p>
                 )}

@@ -69,7 +69,7 @@ export default function LacakPesanan({ entitas, namaSku = new Map(), waToko = ""
         <p className="text-sm text-stone-600">Masukkan nomor WhatsApp yang kamu pakai saat memesan untuk melihat status pesananmu.</p>
         <input type="tel" inputMode="tel" autoComplete="tel" placeholder="08123456789" value={wa} onChange={(e) => setWa(e.target.value)} className={KOLOM} />
         {galat && <p role="alert" className="text-sm text-red-600">{galat}</p>}
-        <button disabled={proses || wa.replace(/\D/g, "").length < 9} className="w-full rounded-xl bg-[#004aad] text-white font-semibold py-3 disabled:opacity-60">{proses ? "Memuat…" : "Lihat pesanan saya"}</button>
+        <button disabled={proses || wa.replace(/\D/g, "").length < 9} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3 disabled:opacity-60">{proses ? "Memuat…" : "Lihat pesanan saya"}</button>
       </form>
     );
   }
@@ -79,7 +79,7 @@ export default function LacakPesanan({ entitas, namaSku = new Map(), waToko = ""
   if (p && bayar) {
     return (
       <div className="text-left space-y-3 pb-2">
-        <button onClick={() => { setBayar(false); muat(wa); }} className="text-sm text-[#004aad] font-semibold">← Kembali ke pesanan</button>
+        <button onClick={() => { setBayar(false); muat(wa); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold">← Kembali ke pesanan</button>
         <BayarPesanan nomor={p.nomor} wa={wa} />
       </div>
     );
@@ -93,7 +93,7 @@ export default function LacakPesanan({ entitas, namaSku = new Map(), waToko = ""
     const bolehBayar = p.status !== "baru" && p.status !== "batal" && p.bayar !== "lunas";
     return (
       <div className="text-left space-y-3 pb-2 text-sm">
-        <button onClick={() => setPilih(null)} className="text-[#004aad] font-semibold">← Semua pesanan</button>
+        <button onClick={() => setPilih(null)} className="text-[color:var(--toko,#004aad)] font-semibold">← Semua pesanan</button>
         <div>
           <p className="font-bold text-base">{p.nomor}</p>
           <p className="text-stone-500">{fmtTgl(p.dibuat)}</p>
@@ -118,12 +118,12 @@ export default function LacakPesanan({ entitas, namaSku = new Map(), waToko = ""
         <div className="space-y-1">
           <p><span className="text-stone-500">Dikirim ke:</span> {p.nama}, {p.alamat_samar}</p>
           {p.kurir && <p><span className="text-stone-500">Kurir:</span> {p.kurir}</p>}
-          {p.resi && <p><span className="text-stone-500">Nomor resi:</span> <b>{p.resi}</b> <button type="button" onClick={() => navigator.clipboard?.writeText(p.resi)} className="text-[#004aad] font-semibold ml-1">Salin</button></p>}
+          {p.resi && <p><span className="text-stone-500">Nomor resi:</span> <b>{p.resi}</b> <button type="button" onClick={() => navigator.clipboard?.writeText(p.resi)} className="text-[color:var(--toko,#004aad)] font-semibold ml-1">Salin</button></p>}
           {p.dikirim_pada && <p><span className="text-stone-500">Dikirim pada:</span> {fmtTgl(p.dikirim_pada)}</p>}
         </div>
 
-        {bolehBayar && <button onClick={() => setBayar(true)} className="w-full rounded-xl bg-[#004aad] text-white font-semibold py-3">{p.bayar === "menunggu_cek" ? "Lihat pembayaran" : "Bayar sekarang"}</button>}
-        {waToko && <a href={`https://wa.me/${waToko}?text=${encodeURIComponent(`Halo, saya mau tanya pesanan ${p.nomor}`)}`} className="block text-center rounded-xl border border-[#004aad] text-[#004aad] font-semibold py-3">Tanya admin lewat WhatsApp</a>}
+        {bolehBayar && <button onClick={() => setBayar(true)} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3">{p.bayar === "menunggu_cek" ? "Lihat pembayaran" : "Bayar sekarang"}</button>}
+        {waToko && <a href={`https://wa.me/${waToko}?text=${encodeURIComponent(`Halo, saya mau tanya pesanan ${p.nomor}`)}`} className="block text-center rounded-xl border border-[color:var(--toko,#004aad)] text-[color:var(--toko,#004aad)] font-semibold py-3">Tanya admin lewat WhatsApp</a>}
       </div>
     );
   }
@@ -133,7 +133,7 @@ export default function LacakPesanan({ entitas, namaSku = new Map(), waToko = ""
       <div className="flex items-center justify-between gap-2 text-sm">
         <span className="text-stone-600">Nomor {wa}</span>
         <span className="flex gap-3">
-          <button onClick={() => muat(wa)} disabled={proses} className="text-[#004aad] font-semibold">{proses ? "Memuat…" : "Muat ulang"}</button>
+          <button onClick={() => muat(wa)} disabled={proses} className="text-[color:var(--toko,#004aad)] font-semibold">{proses ? "Memuat…" : "Muat ulang"}</button>
           <button onClick={keluar} className="text-stone-500 font-semibold">Keluar</button>
         </span>
       </div>

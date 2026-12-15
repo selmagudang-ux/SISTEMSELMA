@@ -50,13 +50,13 @@ export default function BayarPesanan({ nomor, wa: waAwal = "" }) {
         <p className="text-sm">Pesanan <b>{nomor}</b>. Masukkan nomor WhatsApp yang dipakai saat memesan.</p>
         <input type="tel" value={wa} onChange={(e) => setWa(e.target.value)} className="w-full rounded-lg border border-stone-300 bg-white text-stone-900 px-3 py-2 text-base" />
         {galat && <p role="alert" className="text-sm text-red-600">{galat}</p>}
-        <button disabled={proses} className="w-full rounded-xl bg-[#004aad] text-white font-semibold py-3 disabled:opacity-60">{proses ? "Memuat…" : "Lihat tagihan"}</button>
+        <button disabled={proses} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3 disabled:opacity-60">{proses ? "Memuat…" : "Lihat tagihan"}</button>
       </form>
     );
   }
   const total = Number(info.total) + Number(info.ongkir);
   const tombolFoto = (m) => (
-    <label className="block w-full text-center rounded-xl border border-[#004aad] text-[#004aad] font-semibold py-3 mt-2">
+    <label className="block w-full text-center rounded-xl border border-[color:var(--toko,#004aad)] text-[color:var(--toko,#004aad)] font-semibold py-3 mt-2">
       {proses ? "Mengirim…" : "Unggah bukti bayar"}
       <input type="file" accept="image/*" className="hidden" disabled={proses || info.bayar === "lunas"} onChange={(e) => unggah(e, m)} />
     </label>
@@ -79,7 +79,7 @@ export default function BayarPesanan({ nomor, wa: waAwal = "" }) {
               {cara.rekening.map((r, i) => (
                 <div key={i} className="rounded-lg border border-stone-200 p-2 text-sm flex items-center justify-between gap-2">
                   <span><b>{r.bank}</b> {r.nomor}<br />a.n. {r.nama}</span>
-                  <button type="button" onClick={() => salin(r.nomor)} className="text-[#004aad] font-semibold shrink-0">Salin</button>
+                  <button type="button" onClick={() => salin(r.nomor)} className="text-[color:var(--toko,#004aad)] font-semibold shrink-0">Salin</button>
                 </div>
               ))}
               {tombolFoto("transfer")}

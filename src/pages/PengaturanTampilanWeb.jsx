@@ -6,6 +6,13 @@ import PotongGambar from "../components/PotongGambar";
 import { JENIS_PROMO, MIN_GROSIR_DEFAULT, periksaPromo } from "../lib/promoWeb";
 
 const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-1.5";
+const WARNA_BAWAAN = "#004aad";
+const WARNA_PILIHAN = ["#004aad", "#0f766e", "#15803d", "#b45309", "#b91c1c", "#9d174d", "#6d28d9", "#1f2937"];
+// Terang relatif 0 (hitam) – 1 (putih); dipakai untuk menolak warna yang terlalu terang untuk tulisan putih.
+const terangWarna = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+};
 const MAKS_BANNER = 5;
 const MAKS_SPESIAL = 10;
 const MAKS_REKOM = 12;
@@ -102,7 +109,8 @@ export default function PengaturanTampilanWeb({ showToast }) {
     (async () => {
       try {
         const [[row], kat, masterKat] = await Promise.all([
-          panggil(`toko_pembayaran?entitas=eq.${encodeURIComponent(ent)}&select=banner,spesial,rekomendasi,alamat,jam,medsos,tentang,promo`),
+          panggil(`toko_pembayaran?entitas=eq.${encodeURIComponent(ent)}&select=banner,spesial,rekomendasi,alamat,jam,medsos,tentang,promo,warna`)
+            .catch(() => panggil(`toko_pembayaran?entitas=eq.${encodeURIComponent(ent)}&select=banner,spesial,rekomendasi,alamat,jam,medsos,tentang,promo`)),
           ambilKatalog(ent),
           panggil("master_data?select=kode,label,entitas&tipe=eq.kategori&limit=2000").catch(() => []),
         ]);
@@ -119,6 +127,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
           promo: arr(row?.promo).map(promoDariDb),
           alamat: row?.alamat || "", jam: row?.jam || "", tentang: row?.tentang || "",
           medsos: { instagram: "", tiktok: "", facebook: "", shopee: "", ...(row?.medsos || {}) },
+          warna: row?.warna || "", warnaAwal: row?.warna || "",
         });
       } catch (e) { if (!batal) setGalat(e.message); }
     })();
@@ -163,6 +172,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
       const galatPromo = periksaPromo(promoUntukDb(p));
       if (galatPromo) return showToast?.(galatPromo, "err");
     }
+    if (f.warna && terangWarna(f.warna) > 0.6) return showToast?.("Warna tema terlalu terang, tulisan putih jadi sulit dibaca. Pilih warna yang lebih gelap.", "err");
     setProses(true);
     const medsos = Object.fromEntries(Object.entries(f.medsos).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
     const data = {
@@ -170,6 +180,8 @@ export default function PengaturanTampilanWeb({ showToast }) {
       promo: f.promo.map(promoUntukDb),
       alamat: f.alamat.trim() || null, jam: f.jam.trim() || null, tentang: f.tentang.trim() || null, medsos,
     };
+    // Kolom warna baru ikut disimpan kalau diubah (supaya simpan biasa tetap jalan sebelum SQL kolom warna dijalankan).
+    if (f.warna !== f.warnaAwal) data.warna = f.warna || null;
     try {
       // Baris PT ini mungkin belum ada (belum pernah simpan Pengaturan pembayaran): ubah dulu, kalau kosong baru buat.
       const hasil = await panggil(`toko_pembayaran?entitas=eq.${encodeURIComponent(ent)}`, { method: "PATCH", body: JSON.stringify(data) });
@@ -186,6 +198,19 @@ export default function PengaturanTampilanWeb({ showToast }) {
         <h2 className="text-lg font-bold">Tampilan web jualan</h2>
         <p>Mengatur Beranda web jualan <b>{ent}</b>. Perubahan baru tampil ke pembeli setelah menekan Simpan di bawah.</p>
       </div>
+
+      <section className="space-y-2">
+        <div className="font-semibold">Warna tema</div>
+        <p className="text-xs">Warna header, tombol, dan tautan di web jualan. Pilih warna yang cukup gelap supaya tulisan putih tetap terbaca.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {WARNA_PILIHAN.map((w) => (
+            <button key={w} type="button" aria-label={`Warna ${w}`} onClick={() => set("warna", w === WARNA_BAWAAN ? "" : w)} className={`h-8 w-8 rounded-full border-2 ${(f.warna || WARNA_BAWAAN).toLowerCase() === w ? "border-amber-400" : "border-transparent"}`} style={{ background: w }} />
+          ))}
+          <input type="color" value={/^#[0-9a-f]{6}$/i.test(f.warna) ? f.warna : WARNA_BAWAAN} onChange={(e) => set("warna", e.target.value)} className="h-8 w-10 rounded border border-slate-500 bg-transparent" />
+          {f.warna && <button type="button" onClick={() => set("warna", "")} className="text-xs underline">Kembalikan biru bawaan</button>}
+        </div>
+        <div className="rounded-lg px-3 py-2 text-white font-semibold" style={{ background: f.warna || WARNA_BAWAAN }}>Contoh header toko</div>
+      </section>
 
       <section className="space-y-2">
         <div className="font-semibold">Banner Beranda <span className="font-normal">({f.banner.length}/{MAKS_BANNER})</span></div>
