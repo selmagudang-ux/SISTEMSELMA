@@ -1850,6 +1850,7 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
   const [namaUsaha, setNamaUsaha] = useState(awal.nama_usaha || "");
   const [alamat, setAlamat] = useState((awal.alamat || "").split("|").join("\n"));
   const [namaStore, setNamaStore] = useState(awal.nama_store || "");
+  const [urutanToko, setUrutanToko] = useState(awal.urutan_toko || "");
   const [telepon, setTelepon] = useState(awal.telepon || "");
   const [holding, setHolding] = useState(awal.jenis === "holding");
   const [logoUrl, setLogoUrl] = useState(awal.logo_url || "");
@@ -1899,6 +1900,7 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
       await tulis(e.kode, "nama_usaha", namaUsaha.trim());
       await tulis(e.kode, "alamat", alamat.split("\n").map((x) => x.trim()).filter(Boolean).join("|"));
       await tulis(e.kode, "nama_store", namaStore.trim());
+      await tulis(e.kode, "urutan_toko", String(urutanToko).replace(/\D/g, ""));
       await tulis(e.kode, "telepon", telepon.trim());
       await tulis(e.kode, "logo_url", logoUrl.trim());
       await tulis(e.kode, "jenis", holding ? "holding" : "");
@@ -1933,6 +1935,9 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
           <input className={inputClass} value={namaStore} onChange={(x) => setNamaStore(x.target.value)} placeholder={isDefault ? "Store Selma" : `Store ${e.label}`} />
         </Field>
       </div>
+      <Field label="Urutan di halaman pilih toko web (angka kecil tampil lebih dulu, kosong = paling akhir)">
+        <input className={inputClass} value={urutanToko} onChange={(x) => setUrutanToko(x.target.value.replace(/\D/g, ""))} placeholder="mis. 1" inputMode="numeric" />
+      </Field>
       <Field label="Alamat kop nota (satu baris per baris)">
         <textarea className={inputClass} rows={3} value={alamat} onChange={(x) => setAlamat(x.target.value)} placeholder={isDefault ? "Kosong = alamat bawaan Selma" : "Jl. ...\nKota ..."} />
       </Field>

@@ -6,6 +6,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "../lib/api";
 // Alamat dasar selmastore.vercel.app diarahkan ke sini (lihat vercel.json). Pembeli memilih toko,
 // lalu masuk ke /toko/<kode PT>: barang, promo, dan pesanan di sana otomatis milik PT yang dipilih.
 // Daftar toko = semua PT di Master Data (tipe entitas), termasuk Holding (HOLD) karena Holding juga punya web jualan.
+// Urutan tampil diatur per PT di Kelola Perusahaan > Profil perusahaan > "Urutan di halaman pilih toko web".
 
 async function ambil(path) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -24,7 +25,18 @@ export default function PilihToko() {
     (async () => {
       try {
         const ent = await ambil("master_data?select=kode,label&tipe=eq.entitas&order=kode");
-        const tampil = ent;
+        // Urutan diatur di Kelola Perusahaan (profil, kunci "urutan_toko"): angka kecil dulu, tanpa angka di akhir.
+        let urut = {};
+        try {
+          (await ambil("master_data?select=kode,label&tipe=eq.entitas_set")).forEach((m) => {
+            const k = String(m.kode || "");
+            if (k.endsWith(":urutan_toko")) urut[k.slice(0, -":urutan_toko".length)] = parseInt(m.label, 10);
+          });
+        } catch {
+          urut = {};
+        }
+        const no = (e) => (Number.isFinite(urut[e.kode]) ? urut[e.kode] : Infinity);
+        const tampil = [...ent].sort((a, b) => (no(a) === no(b) ? String(a.kode).localeCompare(String(b.kode)) : no(a) < no(b) ? -1 : 1));
         if (!batal) { setDaftar(tampil); setStatus("siap"); }
       } catch {
         if (!batal) setStatus("galat");
