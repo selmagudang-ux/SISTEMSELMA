@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, Fragment } from "react";
-import { Plus, ArrowRightLeft, Landmark, Paperclip, AlertTriangle, Pencil, Trash2, TrendingUp, TrendingDown, Building2, ChevronDown, Wallet, Lightbulb, X } from "lucide-react";
+import { Plus, ArrowRightLeft, Landmark, Paperclip, AlertTriangle, Pencil, Trash2, TrendingUp, TrendingDown, Building2, ChevronDown, ChevronUp, Wallet, Lightbulb, X } from "lucide-react";
 import { PageHeader, StatCard, EmptyState, inputClass, Badge, InputTanggal, formatTanggalID, ModalShell, Field, InputRupiah } from "../components/ui";
 import { sb, sbAll, sbUploadFoto, fmtRp, kodeRekeningPeran, LABEL_KAS, KAS_KECIL, KAS_BANK, URUTAN_KAS, PENANDA_ANTAR_ENTITAS, penandaUntukArah, kodeEntitasHolding, kodeHoldingPasti, ENTITAS_DEFAULT, bukanLabaRugi, pengaturanEntitas, breakdownPengeluaranKategori, breakdownPemasukanKategori } from "../lib/api";
 import { bolehTransferAntarEntitas, bisaTransferAntarEntitas, fiturTersediaEntitas, fiturMatiEntitas, bisa } from "../lib/constants";
@@ -1595,6 +1595,72 @@ export function Konsolidasi({ keuanganTransaksi = [], master = {} }) {
 // + pemetaan tipe "rekening_entitas" (kode rekening -> kode entitas).
 // Transaksi tidak punya kolom entitas: milik entitas mana ditentukan dari rekeningnya.
 // =========================================================
+// Urutan toko di halaman pilih toko web (selmastore.vercel.app/toko): satu daftar untuk semua PT, bukan per perusahaan.
+// Disimpan sebagai master_data tipe entitas_set, kode "<ENTITAS>:urutan_toko", isinya nomor urut (1, 2, 3, ...).
+function UrutanTokoWeb({ master, reload, showToast }) {
+  const entitas = master.entitas || [];
+  const tersimpan = useMemo(() => {
+    const no = (kode) => {
+      const v = parseInt(pengaturanEntitas(master, kode).urutan_toko, 10);
+      return Number.isFinite(v) ? v : Infinity;
+    };
+    return [...entitas]
+      .sort((a, b) => (no(a.kode) === no(b.kode) ? String(a.kode).localeCompare(String(b.kode)) : no(a.kode) < no(b.kode) ? -1 : 1))
+      .map((e) => e.kode);
+  }, [master.entitas, master.entitas_set]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kunci = tersimpan.join("|");
+  const [urut, setUrut] = useState(tersimpan);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setUrut(tersimpan); }, [kunci]); // eslint-disable-line react-hooks/exhaustive-deps
+  const namaDari = (kode) => entitas.find((e) => e.kode === kode)?.label || kode;
+  const geser = (i, arah) => {
+    const j = i + arah;
+    if (j < 0 || j >= urut.length) return;
+    const n = [...urut];
+    [n[i], n[j]] = [n[j], n[i]];
+    setUrut(n);
+  };
+  const simpan = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const baris = master.entitas_set || [];
+      for (let i = 0; i < urut.length; i++) {
+        const kodeBaris = `${urut[i]}:urutan_toko`;
+        const isi = String(i + 1);
+        const ada = baris.find((m) => m.kode === kodeBaris);
+        if (ada && ada.label !== isi) await sb(`master_data?id=eq.${ada.id}`, { method: "PATCH", body: JSON.stringify({ label: isi }) });
+        else if (!ada) await sb("master_data", { method: "POST", body: JSON.stringify({ tipe: "entitas_set", kode: kodeBaris, label: isi }) });
+      }
+      showToast?.("Urutan toko web disimpan.");
+      await reload?.();
+    } catch (err) {
+      showToast?.(err.message || "Gagal menyimpan urutan toko web", "err");
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (entitas.length < 2) return null;
+  return (
+    <div className="rounded-xl border border-slate-800 p-3 bg-slate-900/50 mb-4">
+      <div className="text-xs text-slate-300 mb-2">Urutan toko web (halaman pilih toko)</div>
+      <div className="space-y-1.5 mb-3">
+        {urut.map((kode, i) => (
+          <div key={kode} className="flex items-center gap-2 rounded-lg border border-slate-800 px-2 py-1.5">
+            <span className="w-6 text-center text-sm font-semibold text-amber-400">{i + 1}</span>
+            <span className="flex-1 text-sm">{namaDari(kode)} <span className="text-[11px] text-slate-400">({kode})</span></span>
+            <button type="button" onClick={() => geser(i, -1)} disabled={i === 0} aria-label={`Naikkan ${namaDari(kode)}`} className="p-1 rounded hover:bg-slate-800 disabled:opacity-30"><ChevronUp size={16} /></button>
+            <button type="button" onClick={() => geser(i, 1)} disabled={i === urut.length - 1} aria-label={`Turunkan ${namaDari(kode)}`} className="p-1 rounded hover:bg-slate-800 disabled:opacity-30"><ChevronDown size={16} /></button>
+          </div>
+        ))}
+      </div>
+      <button onClick={simpan} disabled={saving} className="bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-semibold px-3 py-2 rounded-lg">
+        {saving ? "Menyimpan…" : "Simpan urutan"}
+      </button>
+    </div>
+  );
+}
+
 export function KelolaPerusahaan({ master = {}, reload, showToast }) {
   const entitas = master.entitas || [];
   const petaEnt = useMemo(() => {
@@ -1635,6 +1701,7 @@ export function KelolaPerusahaan({ master = {}, reload, showToast }) {
         description="Tambah perusahaan baru ke grup, lalu buat rekening kas/bank miliknya. Setelah itu transaksi, kas, dan laporannya muncul di Keuangan Perusahaan dan Konsolidasi."
         sticky
       />
+      <UrutanTokoWeb master={master} reload={reload} showToast={showToast} />
       <div className="rounded-xl border border-slate-800 p-3 bg-slate-900/50 mb-4">
         <div className="text-xs text-slate-300 mb-2">Tambah perusahaan</div>
         <div className="flex flex-wrap items-end gap-2">
@@ -1850,7 +1917,6 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
   const [namaUsaha, setNamaUsaha] = useState(awal.nama_usaha || "");
   const [alamat, setAlamat] = useState((awal.alamat || "").split("|").join("\n"));
   const [namaStore, setNamaStore] = useState(awal.nama_store || "");
-  const [urutanToko, setUrutanToko] = useState(awal.urutan_toko || "");
   const [telepon, setTelepon] = useState(awal.telepon || "");
   const [holding, setHolding] = useState(awal.jenis === "holding");
   const [logoUrl, setLogoUrl] = useState(awal.logo_url || "");
@@ -1900,7 +1966,6 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
       await tulis(e.kode, "nama_usaha", namaUsaha.trim());
       await tulis(e.kode, "alamat", alamat.split("\n").map((x) => x.trim()).filter(Boolean).join("|"));
       await tulis(e.kode, "nama_store", namaStore.trim());
-      await tulis(e.kode, "urutan_toko", String(urutanToko).replace(/\D/g, ""));
       await tulis(e.kode, "telepon", telepon.trim());
       await tulis(e.kode, "logo_url", logoUrl.trim());
       await tulis(e.kode, "jenis", holding ? "holding" : "");
@@ -1935,9 +2000,6 @@ function ProfilPerusahaan({ e, master, isDefault, reload, showToast }) {
           <input className={inputClass} value={namaStore} onChange={(x) => setNamaStore(x.target.value)} placeholder={isDefault ? "Store Selma" : `Store ${e.label}`} />
         </Field>
       </div>
-      <Field label="Urutan di halaman pilih toko web (angka kecil tampil lebih dulu, kosong = paling akhir)">
-        <input className={inputClass} value={urutanToko} onChange={(x) => setUrutanToko(x.target.value.replace(/\D/g, ""))} placeholder="mis. 1" inputMode="numeric" />
-      </Field>
       <Field label="Alamat kop nota (satu baris per baris)">
         <textarea className={inputClass} rows={3} value={alamat} onChange={(x) => setAlamat(x.target.value)} placeholder={isDefault ? "Kosong = alamat bawaan Selma" : "Jl. ...\nKota ..."} />
       </Field>
