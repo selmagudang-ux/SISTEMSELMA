@@ -1,7 +1,7 @@
 import BayarPesanan from "../components/BayarPesanan";
 import LacakPesanan from "../components/LacakPesanan";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList } from "lucide-react";
+import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList, ChevronLeft, ChevronRight } from "lucide-react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
 
 // WEB JUALAN PUBLIK per PT — dibuka lewat /toko/<kode PT>, mis. /toko/ops atau /toko/alv.
@@ -167,25 +167,50 @@ function FooterToko({ nama, info, wa, menu, pindah }) {
 // Banner Beranda: geser dengan jari (scroll-snap), pindah sendiri tiap beberapa detik kalau lebih dari satu.
 function Banner({ daftar }) {
   const ref = useRef(null);
+  const jeda = useRef(false); // true selama kursor di atas banner atau jari menyentuhnya: geser otomatis berhenti
   const [no, setNo] = useState(0);
+  const pindah = (i) => {
+    const el = ref.current;
+    if (!el) return;
+    const n = ((i % daftar.length) + daftar.length) % daftar.length;
+    el.scrollTo({ left: n * el.clientWidth, behavior: "smooth" });
+  };
+  const posisi = () => {
+    const el = ref.current;
+    return el ? Math.round(el.scrollLeft / el.clientWidth) : 0;
+  };
   useEffect(() => {
     if (daftar.length < 2 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return undefined;
     const t = setInterval(() => {
-      const el = ref.current;
-      if (!el) return;
-      el.scrollTo({ left: ((Math.round(el.scrollLeft / el.clientWidth) + 1) % daftar.length) * el.clientWidth, behavior: "smooth" });
+      if (jeda.current) return;
+      pindah(posisi() + 1);
     }, 4500);
     return () => clearInterval(t);
-  }, [daftar.length]);
+  }, [daftar.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tombol = "absolute top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center";
   return (
-    <div className="relative">
+    <div
+      className="relative"
+      onMouseEnter={() => { jeda.current = true; }}
+      onMouseLeave={() => { jeda.current = false; }}
+      onTouchStart={() => { jeda.current = true; }}
+      onTouchEnd={() => { jeda.current = false; }}
+    >
       <div ref={ref} onScroll={(e) => setNo(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))} className="flex overflow-x-auto snap-x snap-mandatory rounded-2xl bg-stone-100" style={{ scrollbarWidth: "none" }}>
         {daftar.map((u, i) => <img key={u} src={u} alt={`Banner ${i + 1}`} className="w-full shrink-0 snap-center aspect-[16/7] object-cover" />)}
       </div>
       {daftar.length > 1 && (
-        <div className="absolute bottom-2 inset-x-0 flex justify-center gap-1.5">
-          {daftar.map((u, i) => <span key={u} className={`h-1.5 rounded-full ${i === no ? "w-4 bg-white" : "w-1.5 bg-white/60"}`} />)}
-        </div>
+        <>
+          <button type="button" aria-label="Banner sebelumnya" onClick={() => pindah(posisi() - 1)} className={`${tombol} left-2`}><ChevronLeft size={20} /></button>
+          <button type="button" aria-label="Banner berikutnya" onClick={() => pindah(posisi() + 1)} className={`${tombol} right-2`}><ChevronRight size={20} /></button>
+          <div className="absolute bottom-1 inset-x-0 flex justify-center">
+            {daftar.map((u, i) => (
+              <button key={u} type="button" aria-label={`Banner ${i + 1}`} onClick={() => pindah(i)} className="px-1 py-2">
+                <span className={`block h-1.5 rounded-full ${i === no ? "w-4 bg-white" : "w-1.5 bg-white/60"}`} />
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
