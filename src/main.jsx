@@ -52,11 +52,18 @@ const adalahMobile = /^\/m(\/|$)/.test(window.location.pathname);
 // Web jualan publik per PT (/toko/<kode PT>) — tanpa login, barang dari Master Barang PT itu.
 const TokoApp = React.lazy(() => import("./pages/Toko.jsx"));
 const adalahToko = /^\/toko\/[^/]+/.test(window.location.pathname);
+// Halaman pilih toko (/toko tanpa kode PT): daftar toko, tiap kartu membuka /toko/<kode PT>.
+const PilihTokoApp = React.lazy(() => import("./pages/PilihToko.jsx"));
+const adalahPilihToko = /^\/toko\/?$/.test(window.location.pathname);
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <ErrorBoundary>
-      {adalahToko ? (
+      {adalahPilihToko ? (
+        <React.Suspense fallback={null}>
+          <PilihTokoApp />
+        </React.Suspense>
+      ) : adalahToko ? (
         <React.Suspense fallback={null}>
           <TokoApp />
         </React.Suspense>

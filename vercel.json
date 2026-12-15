@@ -8,7 +8,7 @@
           "value": "selmastore.vercel.app"
         }
       ],
-      "destination": "/toko/ops",
+      "destination": "/toko",
       "permanent": false
     }
   ],
