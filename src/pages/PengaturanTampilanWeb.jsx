@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { entitasBacaSaatIni, kompresFotoProduk, sbUploadFoto } from "../lib/api";
 import { panggil } from "../lib/pesananWebApi";
 import { inputClass } from "../components/ui";
+import PotongGambar from "../components/PotongGambar";
 import { JENIS_PROMO, MIN_GROSIR_DEFAULT, periksaPromo } from "../lib/promoWeb";
 
 const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-1.5";
@@ -94,6 +95,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
   const [labelKat, setLabelKat] = useState({});
   const [galat, setGalat] = useState("");
   const [proses, setProses] = useState(false);
+  const [potong, setPotong] = useState(null); // file banner yang sedang dipotong (PotongGambar)
 
   useEffect(() => {
     let batal = false;
@@ -125,12 +127,16 @@ export default function PengaturanTampilanWeb({ showToast }) {
 
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
 
-  const tambahBanner = async (e) => {
+  // Pilih file -> buka pemotong 16:7 -> hasilnya baru dikompres dan diunggah.
+  const tambahBanner = (e) => {
     const file = e.target.files?.[0]; e.target.value = "";
-    if (!file) return;
+    if (file) setPotong(file);
+  };
+  const selesaiPotong = async (hasil) => {
+    setPotong(null);
     setProses(true);
     try {
-      const kecil = await kompresFotoProduk(file, { maxDim: 1600, quality: 0.8 });
+      const kecil = await kompresFotoProduk(hasil, { maxDim: 1600, quality: 0.8 });
       const url = await sbUploadFoto(kecil, `banner-web-${Date.now()}.jpg`);
       setF((x) => ({ ...x, banner: [...x.banner, url] }));
     } catch (er) { showToast?.(er.message, "err"); } finally { setProses(false); }
@@ -183,7 +189,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
 
       <section className="space-y-2">
         <div className="font-semibold">Banner Beranda <span className="font-normal">({f.banner.length}/{MAKS_BANNER})</span></div>
-        <p className="text-xs">Ukuran paling pas 1600 x 700 piksel (lebar, mendatar). Kalau lebih dari satu, banner bergeser otomatis. Tanpa banner, Beranda memakai kotak biru berisi nama toko.</p>
+        <p className="text-xs">Setelah memilih gambar, Anda bisa menggeser dan memperbesar untuk menentukan bagian yang tampil (hasil 1600 x 700 piksel, mendatar). Kalau lebih dari satu, banner bergeser otomatis. Tanpa banner, Beranda memakai kotak biru berisi nama toko.</p>
         {f.banner.map((u, i) => (
           <div key={u} className="flex items-center gap-3">
             <img src={u} alt={`Banner ${i + 1}`} className="w-40 aspect-[16/7] object-cover rounded-lg bg-white" />
@@ -191,6 +197,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
           </div>
         ))}
         {f.banner.length < MAKS_BANNER && <input type="file" accept="image/*" disabled={proses} onChange={tambahBanner} />}
+        {potong && <PotongGambar file={potong} onSelesai={selesaiPotong} onBatal={() => setPotong(null)} />}
       </section>
 
       <PilihSku judul="Produk Spesial" petunjuk="Tampil paling atas di Beranda. Beberapa SKU dari model yang sama digabung jadi satu kartu." nilai={f.spesial} setNilai={(v) => set("spesial", v)} katalog={katalog} maks={MAKS_SPESIAL} />
