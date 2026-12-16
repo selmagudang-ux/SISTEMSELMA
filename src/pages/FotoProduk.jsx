@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { ImageOff, RotateCcw, Camera, Search, CheckCircle2, Circle, X } from "lucide-react";
+import { ImageOff, RotateCcw, Camera, Search, CheckCircle2, Circle, X, Layers } from "lucide-react";
 import { PageHeader, EmptyState } from "../components/ui";
-import { calcHarga, fmtRp } from "../lib/api";
-import { olahSetMaster, adalahInduk } from "../lib/setMaster";
+import { calcHarga, fmtRp, labelFor } from "../lib/api";
+import { olahSetMaster, adalahInduk, adalahKelompok } from "../lib/setMaster";
 
 // Dua tab: "Foto Baru" (barang yang belum pernah difoto sama sekali) dan
 // "Foto Ulang" (barang yang sudah pernah difoto tapi ditarik balik ke sini
@@ -16,7 +16,43 @@ const TABS = [
   { key: "ulang", label: "Foto Ulang", icon: RotateCcw },
 ];
 
-export default function FotoProduk({ items, setModal, skuMaster, settings }) {
+
+// Satu kartu = satu "induk model": SKU yang bahan, peruntukan, kategori, subkategori, dan modelnya sama digabung,
+// bedanya (warna/ukuran) tampil sebagai chip varian di dalam kartu (sama seperti Master Barang).
+const kosong = (v) => v == null || String(v).trim() === "";
+const kunciModel = (s) => [s.bahan, s.peruntukan, s.kategori, s.subkategori, s.model].join("|");
+const bisaDigabung = (s) =>
+  !!s &&
+  !s.pelengkap &&
+  !adalahKelompok(s) &&
+  ![s.bahan, s.peruntukan, s.kategori, s.subkategori, s.model, s.warna, s.ukuran].some(kosong);
+
+function PerbandinganHarga({ lama, baru }) {
+  return (
+    <div className="mt-1 mb-2 rounded-md border border-amber-500/30 overflow-hidden text-[10px]">
+      <div className="grid grid-cols-3 uppercase text-slate-500 px-2 pt-1.5">
+        <span></span>
+        <span>Lama</span>
+        <span>Baru</span>
+      </div>
+      {[
+        ["Asli", lama.hargaDasar, baru.hargaDasar],
+        ["HPP", lama.hpp, baru.hpp],
+        ["Grosir", lama.grosir, baru.grosir],
+        ["Tengah", lama.tengah, baru.tengah],
+        ["Ecer", lama.ecer, baru.ecer],
+      ].map(([label, l, b], i) => (
+        <div key={label} className={`grid grid-cols-3 px-2 py-1 ${i % 2 ? "bg-slate-950" : "bg-slate-900/60"}`}>
+          <span className="text-slate-500">{label}</span>
+          <span className="text-slate-400">{fmtRp(l)}</span>
+          <span className="text-amber-300 font-medium">{fmtRp(b)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function FotoProduk({ items, setModal, skuMaster, settings, master }) {
   // SKU Induk tidak punya stok/barang masuk, jadi tidak lewat alur Buat SKU -> Rak -> Verifikasi. Tapi induk WAJIB difoto
   // sendiri: induk yang belum punya baris barang sama sekali ditampilkan di sini (baris "virtual"), dan baris barangnya
   // baru dibuat waktu fotonya diupload (lihat "advance-verifikasi" di ModalRouter) lalu lanjut ke Marketplace.
@@ -57,6 +93,174 @@ export default function FotoProduk({ items, setModal, skuMaster, settings }) {
   const activeListMentah = tab === "ulang" ? fotoUlang : fotoBaru;
   const activeList = activeListMentah.filter((i) => i.sku.toLowerCase().includes(q.toLowerCase()));
   const itemsTerpilih = activeList.filter((i) => selected.has(i.id));
+
+  // Gabung varian (default aktif, sama seperti Master Barang). Pilihan disimpan di browser.
+  const [gabungVarian, setGabungVarian] = useState(() => {
+    try { return localStorage.getItem("foto_gabung_varian") !== "0"; } catch { return true; }
+  });
+  const ubahGabung = (v) => {
+    setGabungVarian(v);
+    try { localStorage.setItem("foto_gabung_varian", v ? "1" : "0"); } catch { /* abaikan */ }
+  };
+  const skuPeta = useMemo(() => new Map(skuOlah.map((s) => [s.sku, s])), [skuOlah]);
+  // Entri: { item } = kartu satu SKU, atau { kunci, varian: [item, ...] } = beberapa SKU satu model digabung.
+  const entri = useMemo(() => {
+    if (!gabungVarian) return activeList.map((item) => ({ item }));
+    const peta = new Map();
+    const hasil = [];
+    activeList.forEach((item) => {
+      const row = skuPeta.get(item.sku);
+      if (item._virtualInduk || !bisaDigabung(row)) {
+        hasil.push({ item });
+        return;
+      }
+      const k = kunciModel(row);
+      let e = peta.get(k);
+      if (!e) {
+        e = { kunci: k, varian: [] };
+        peta.set(k, e);
+        hasil.push(e);
+      }
+      e.varian.push(item);
+    });
+    return hasil.map((e) => (e.varian && e.varian.length === 1 ? { item: e.varian[0] } : e));
+  }, [activeList, gabungVarian, skuPeta]);
+
+  const togglePilihBanyak = (daftar) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      const semua = daftar.every((v) => next.has(v.id));
+      daftar.forEach((v) => (semua ? next.delete(v.id) : next.add(v.id)));
+      return next;
+    });
+  // Buka modal foto untuk sekumpulan varian: 1 SKU -> form biasa, >1 -> satu foto untuk semua.
+  const fotoVarian = (daftar) =>
+    setModal(
+      daftar.length === 1
+        ? { type: "advance-verifikasi", item: daftar[0] }
+        : { type: "advance-verifikasi-banyak", items: daftar }
+    );
+
+  const kartuGabungan = (e) => {
+    const { varian, kunci } = e;
+    const pertama = skuPeta.get(varian[0].sku) || {};
+    const kode = `${pertama.bahan}${pertama.peruntukan}${pertama.kategori}-${pertama.subkategori}-${pertama.model}`;
+    const totalStok = varian.reduce((n, v) => n + (Number(skuPeta.get(v.sku)?.stok ?? v.jumlah) || 0), 0);
+    const terpilih = varian.filter((v) => selected.has(v.id));
+    const semua = terpilih.length === varian.length;
+    const adaUlang = varian.some((v) => v.perlu_foto_ulang);
+    // Foto acuan kartu: foto varian yang sudah ada, kalau tidak ada pakai foto terakhir SKU yang sama.
+    const bukaFoto = varian.find((v) => v.foto_url);
+    const refFoto = bukaFoto
+      ? { url: bukaFoto.foto_url, item: bukaFoto, lama: false }
+      : (() => {
+          const kandidat = (items || [])
+            .filter((i) => i.foto_url && varian.some((v) => v.sku === i.sku))
+            .sort((a, b) => new Date(b.created_at || b.tanggal || 0) - new Date(a.created_at || a.tanggal || 0))[0];
+          return kandidat ? { url: kandidat.foto_url, item: kandidat, lama: true } : null;
+        })();
+    // Perbandingan harga hanya ditampilkan kalau semua varian yang berubah harganya sama persis.
+    const ubah = varian.filter((v) => v.perlu_foto_ulang && v.harga_lama_foto != null && v.harga_baru_foto != null);
+    const samaHarga =
+      settings &&
+      ubah.length > 0 &&
+      ubah.every((v) => v.harga_lama_foto === ubah[0].harga_lama_foto && v.harga_baru_foto === ubah[0].harga_baru_foto);
+    const sasaran = terpilih.length > 0 ? terpilih : varian;
+
+    return (
+      <div
+        key={`grup:${kunci}`}
+        className={`bg-slate-900 border rounded-lg p-3 relative col-span-2 ${
+          semua ? "border-amber-500 ring-1 ring-amber-500/50" : adaUlang ? "border-amber-500/40" : "border-slate-800"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => togglePilihBanyak(varian)}
+          className={`absolute top-2 right-2 z-10 rounded-full ${
+            semua ? "text-amber-400 bg-slate-950" : terpilih.length > 0 ? "text-amber-400/70 bg-slate-950" : "text-slate-500 bg-slate-950/80 hover:text-slate-300"
+          }`}
+          title="Pilih semua varian di kartu ini"
+        >
+          {semua ? <CheckCircle2 size={18} /> : <Circle size={18} />}
+        </button>
+        {adaUlang && (
+          <div className="absolute -top-2 left-2 flex items-center gap-1 bg-amber-500 text-slate-950 text-[10px] font-semibold px-1.5 py-0.5 rounded-full">
+            <RotateCcw size={10} />
+            Harga berubah
+          </div>
+        )}
+        <div className="flex items-center gap-3 mb-2 pr-6">
+          {refFoto ? (
+            <div className="relative flex-shrink-0">
+              <img
+                src={refFoto.url}
+                alt={kode}
+                loading="lazy"
+                decoding="async"
+                onClick={() => setModal({ type: "lihat-foto", item: refFoto.item })}
+                className={`w-16 h-16 rounded-lg object-cover border border-slate-800 cursor-pointer hover:opacity-80 ${refFoto.lama ? "opacity-70" : ""}`}
+              />
+              {refFoto.lama && (
+                <span className="absolute bottom-0.5 right-0.5 bg-slate-950/80 text-slate-400 text-[8px] px-1 rounded">Terakhir</span>
+              )}
+            </div>
+          ) : (
+            <div className="w-16 h-16 rounded-lg border border-dashed border-slate-700 flex items-center justify-center text-slate-600 flex-shrink-0">
+              <ImageOff size={16} />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="font-mono text-xs text-slate-300 truncate" title={kode}>{kode}</div>
+            <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
+              <span className="text-[10px] font-medium rounded-full bg-violet-500/15 text-violet-300 px-1.5 py-0.5">
+                {varian.length} varian
+              </span>
+              <span className="text-[11px] text-slate-500">Stok {totalStok}</span>
+            </div>
+          </div>
+        </div>
+        {samaHarga && (
+          <PerbandinganHarga lama={calcHarga(ubah[0].harga_lama_foto, settings)} baru={calcHarga(ubah[0].harga_baru_foto, settings)} />
+        )}
+        <div className="pt-2 border-t border-slate-800 flex flex-wrap gap-1.5">
+          {varian.map((v) => {
+            const dipilih = selected.has(v.id);
+            const row = skuPeta.get(v.sku) || {};
+            const stok = row.stok != null ? row.stok : v.jumlah;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => toggleSelect(v.id)}
+                title={`${v.sku} — klik untuk pilih/batal pilih${v.perlu_foto_ulang ? " (perlu foto ulang)" : ""}`}
+                className={`text-[11px] rounded-full border px-2 py-1 flex items-center gap-1 ${
+                  dipilih
+                    ? "border-amber-500 bg-amber-500/15 text-amber-200"
+                    : "border-slate-700 text-slate-300 hover:border-amber-500/50"
+                }`}
+              >
+                {dipilih && <CheckCircle2 size={11} className="text-amber-400" />}
+                {labelFor(master || {}, "warna", row.warna)} · {labelFor(master || {}, "ukuran", row.ukuran)} ({stok})
+                {v.perlu_foto_ulang && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
+                {v.foto_url && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Sudah ada foto" />}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          onClick={() => fotoVarian(sasaran)}
+          className="mt-2 w-full text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-md py-1.5"
+        >
+          {terpilih.length > 0
+            ? `Foto ${terpilih.length} varian terpilih →`
+            : adaUlang
+            ? `Foto ulang semua ${varian.length} varian →`
+            : `Foto semua ${varian.length} varian (1 foto) →`}
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div>
@@ -106,10 +310,23 @@ export default function FotoProduk({ items, setModal, skuMaster, settings }) {
           className="bg-transparent outline-none text-sm flex-1 placeholder:text-slate-600"
         />
       </div>
-      <p className="text-[11px] text-slate-500 mb-3 -mt-1">
-        Centang beberapa SKU sekaligus kalau mau motret satu foto untuk beberapa SKU (mis. beda
-        varian tapi tampilannya sama).
-      </p>
+      <div className="flex items-center gap-3 mb-3 -mt-1 flex-wrap">
+        <p className="text-[11px] text-slate-500 flex-1 min-w-[200px]">
+          {gabungVarian
+            ? "Varian satu model digabung dalam satu kartu. Klik chip varian untuk memilih sebagian, atau pakai tombol di kartu untuk motret satu foto bagi semua varian."
+            : "Centang beberapa SKU sekaligus kalau mau motret satu foto untuk beberapa SKU (mis. beda varian tapi tampilannya sama)."}
+        </p>
+        <button
+          type="button"
+          onClick={() => ubahGabung(!gabungVarian)}
+          className={`flex items-center gap-1.5 text-[11px] rounded-lg border px-2.5 py-1.5 ${
+            gabungVarian ? "border-amber-500/60 text-amber-300 bg-amber-500/10" : "border-slate-700 text-slate-400 hover:text-slate-200"
+          }`}
+          title="Gabungkan SKU satu model jadi satu kartu bervarian"
+        >
+          <Layers size={13} /> Gabung varian
+        </button>
+      </div>
 
       {activeList.length === 0 ? (
         <EmptyState
@@ -123,7 +340,9 @@ export default function FotoProduk({ items, setModal, skuMaster, settings }) {
         />
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-          {activeList.map((item) => {
+          {entri.map((e) => {
+            if (e.varian) return kartuGabungan(e);
+            const item = e.item;
             // Perbandingan harga dibaca langsung dari SNAPSHOT di barangnya
             // sendiri (harga_lama_foto/harga_baru_foto, diisi waktu keputusan
             // harga dibuat — lihat resolveHargaSku di lib/api.js). TIDAK lagi
@@ -191,28 +410,7 @@ export default function FotoProduk({ items, setModal, skuMaster, settings }) {
                   Harga berubah
                 </div>
               )}
-              {adaPerbandingan && (
-                <div className="mt-1 mb-2 rounded-md border border-amber-500/30 overflow-hidden text-[10px]">
-                  <div className="grid grid-cols-3 uppercase text-slate-500 px-2 pt-1.5">
-                    <span></span>
-                    <span>Lama</span>
-                    <span>Baru</span>
-                  </div>
-                  {[
-                    ["Asli", previewLama.hargaDasar, previewBaru.hargaDasar],
-                    ["HPP", previewLama.hpp, previewBaru.hpp],
-                    ["Grosir", previewLama.grosir, previewBaru.grosir],
-                    ["Tengah", previewLama.tengah, previewBaru.tengah],
-                    ["Ecer", previewLama.ecer, previewBaru.ecer],
-                  ].map(([label, lama, baru], i) => (
-                    <div key={label} className={`grid grid-cols-3 px-2 py-1 ${i % 2 ? "bg-slate-950" : "bg-slate-900/60"}`}>
-                      <span className="text-slate-500">{label}</span>
-                      <span className="text-slate-400">{fmtRp(lama)}</span>
-                      <span className="text-amber-300 font-medium">{fmtRp(baru)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {adaPerbandingan && <PerbandinganHarga lama={previewLama} baru={previewBaru} />}
               {item.foto_url ? (
                 <img
                   src={item.foto_url}
