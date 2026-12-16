@@ -1396,6 +1396,8 @@ function MainApp({ session, onLogout }) {
                 </div>
               }
             >
+              {/* Dibungkus div ber-key menu/sub: tiap pindah menu/tab isi halaman memudar masuk (lihat .halaman-masuk di index.css). */}
+              <div key={`${nav.menu}/${nav.sub || ""}`} className="halaman-masuk">
               {nav.menu === "dashboard" && (
                 <Dashboard
                   stageCounts={stageCounts}
@@ -1670,6 +1672,7 @@ function MainApp({ session, onLogout }) {
               )}
               {nav.menu === "panduan" && <Panduan session={session} />}
               {nav.menu === "chat" && <Chat session={session} showToast={showToast} onBacaBerubah={refreshChatBadge} />}
+              </div>
             </Suspense>
             </ErrorBoundary>
           )}

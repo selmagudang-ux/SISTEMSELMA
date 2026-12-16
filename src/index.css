@@ -171,6 +171,35 @@
   }
 }
 
+/* Efek perpindahan halaman (versi komputer): isi halaman memudar masuk, lalu blok-blok pertamanya
+   muncul bertahap (naik tipis sambil memudar). Hanya opacity + transform supaya ringan, dan pakai
+   fill-mode "backwards" (bukan "both") supaya SETELAH selesai tidak ada sisa animasi yang membuat
+   lapisan baru (dropdown/popup di dalam halaman tidak tertutup kartu di bawahnya). Dimatikan otomatis
+   untuk pengguna yang mengaktifkan "kurangi gerakan". Dipasang di App.jsx (div .halaman-masuk). */
+@layer utilities {
+  @keyframes halaman-pudar {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes kartu-masuk {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  .halaman-masuk { animation: halaman-pudar 180ms ease-out backwards; }
+  .halaman-masuk > * > * { animation: kartu-masuk 340ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .halaman-masuk > * > *:nth-child(2) { animation-delay: 40ms; }
+  .halaman-masuk > * > *:nth-child(3) { animation-delay: 80ms; }
+  .halaman-masuk > * > *:nth-child(4) { animation-delay: 120ms; }
+  .halaman-masuk > * > *:nth-child(5) { animation-delay: 160ms; }
+  .halaman-masuk > * > *:nth-child(6) { animation-delay: 200ms; }
+  .halaman-masuk > * > *:nth-child(7) { animation-delay: 240ms; }
+  .halaman-masuk > * > *:nth-child(n + 8) { animation-delay: 280ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .halaman-masuk,
+  .halaman-masuk > * > * { animation: none !important; }
+}
+
 /* =========================================================
    PENYESUAIAN TEMA TERANG
    Warna aksen "400/300" (amber, hijau, merah, biru, dst) dirancang untuk

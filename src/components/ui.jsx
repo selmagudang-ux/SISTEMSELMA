@@ -1155,14 +1155,56 @@ export function SearchableSelectOrNew({
 // Kartu statistik ala Material — permukaan "container" (bukan cuma border
 // tipis) dengan elevation 1 yang naik ke elevation 2 saat disentuh/hover,
 // memberi kesan kartu benar-benar "terangkat" seperti di app Android.
+// Angka yang menghitung naik (dari 0 saat pertama tampil, lalu dari angka sebelumnya saat datanya berubah).
+// Hanya untuk teks seperti "Rp 1.234.567" atau "42 pcs" (satu angka bulat, format ribuan titik); selain itu
+// ditampilkan apa adanya. Mati otomatis kalau pengguna memilih "kurangi gerakan".
+function pecahAngka(value) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const m = String(value).match(/^(\D*?)(\d{1,3}(?:\.\d{3})+|\d+)(.*)$/);
+  if (!m || /\d/.test(m[3]) || /^[.,]\d/.test(m[3])) return null;
+  const sasaran = parseInt(m[2].replace(/\./g, ""), 10);
+  if (!Number.isFinite(sasaran) || sasaran > 9e12) return null;
+  return { awalan: m[1], sasaran, akhiran: m[3], titik: m[2].includes(".") };
+}
+
+function AngkaNaik({ value }) {
+  const bagian = pecahAngka(value);
+  const sasaran = bagian ? bagian.sasaran : 0;
+  const [tampil, setTampil] = useState(0);
+  const dari = useRef(0);
+  useEffect(() => {
+    if (!bagian) return undefined;
+    const kurangi = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const mulai = dari.current;
+    if (kurangi || mulai === sasaran) {
+      dari.current = sasaran;
+      setTampil(sasaran);
+      return undefined;
+    }
+    let rafId;
+    const t0 = performance.now();
+    const langkah = (t) => {
+      const p = Math.min(1, (t - t0) / 700);
+      const nilai = Math.round(mulai + (sasaran - mulai) * (1 - Math.pow(1 - p, 3)));
+      dari.current = nilai;
+      setTampil(nilai);
+      if (p < 1) rafId = requestAnimationFrame(langkah);
+    };
+    rafId = requestAnimationFrame(langkah);
+    return () => cancelAnimationFrame(rafId);
+  }, [sasaran]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!bagian) return <>{value}</>;
+  return <>{bagian.awalan}{bagian.titik ? tampil.toLocaleString("id-ID") : String(tampil)}{bagian.akhiran}</>;
+}
+
 export function StatCard({ label, value, accent, icon: Icon, iconColor, onClick, sub }) {
   const Comp = onClick ? "button" : "div";
   return (
     <Comp
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className={`w-full text-left rounded-md-lg bg-md-container-low p-4 shadow-elevation-1 hover:shadow-elevation-2 transition-shadow ${
-        onClick ? "cursor-pointer" : ""
+      className={`w-full text-left rounded-md-lg bg-md-container-low p-4 shadow-elevation-1 hover:shadow-elevation-2 transition-[box-shadow,transform] duration-150 ${
+        onClick ? "cursor-pointer active:scale-[0.98]" : ""
       }`}
     >
       {Icon && (
@@ -1170,7 +1212,7 @@ export function StatCard({ label, value, accent, icon: Icon, iconColor, onClick,
           <Icon size={15} />
         </div>
       )}
-      <div className={`text-2xl font-medium ${accent || "text-md-on-surface"}`}>{value}</div>
+      <div className={`text-2xl font-medium ${accent || "text-md-on-surface"}`}><AngkaNaik value={value} /></div>
       <div className="text-xs text-md-on-surface-variant mt-1">{label}</div>
       {sub ? <div className="text-[11px] text-slate-500 mt-0.5">{sub}</div> : null}
     </Comp>
