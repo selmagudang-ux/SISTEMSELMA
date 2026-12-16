@@ -11,12 +11,19 @@ import { BUKTI_ACCEPT, fileAdalahPdf } from "../lib/bukti";
 // dialog) supaya konsisten di semua halaman.
 // =========================================================
 
-// Efek ripple ala Android — dipasang lewat onMouseDown di elemen yang punya
-// class "md-ripple-container" (position:relative + overflow:hidden, lihat
-// index.css). Murni dekoratif, tidak mengganggu onClick yang sudah ada.
+// Efek ripple ala Android — otomatis untuk SEMUA elemen ber-class "md-ripple-container" (position:relative +
+// overflow:hidden, lihat index.css) lewat SATU listener global `pointerdown` yang dipasang sekali di main.jsx
+// (pasangRippleGlobal). Jadi tombol btnFilled/btnTonal/btnOutlined/btnText/iconBtnClass otomatis beriak tanpa
+// perlu onMouseDown di tiap tombol. `pointerdown` (bukan mousedown) dipakai supaya di HP ripple muncul saat jari
+// menyentuh, bukan terlambat setelah ketukan selesai. Murni dekoratif, tidak mengganggu onClick.
+// rippleEffect tetap diekspor: pemasangan lama (onMouseDown={rippleEffect}) tidak perlu diubah — kalau ripple di
+// elemen yang sama sudah dibuat beberapa saat lalu oleh listener global, panggilan kedua diabaikan (tidak dobel).
 export function rippleEffect(e) {
   const el = e.currentTarget;
-  if (!el) return;
+  if (!el || !el.getBoundingClientRect) return;
+  const now = Date.now();
+  if (el.__rippleT && now - el.__rippleT < 500) return;
+  el.__rippleT = now;
   const rect = el.getBoundingClientRect();
   const size = Math.max(rect.width, rect.height);
   const dot = document.createElement("span");
@@ -25,7 +32,25 @@ export function rippleEffect(e) {
   dot.style.left = `${e.clientX - rect.left - size / 2}px`;
   dot.style.top = `${e.clientY - rect.top - size / 2}px`;
   el.appendChild(dot);
-  dot.addEventListener("animationend", () => dot.remove());
+  const hapus = () => dot.remove();
+  dot.addEventListener("animationend", hapus);
+  setTimeout(hapus, 900); // cadangan kalau animationend tidak terpicu (mis. animasi dimatikan)
+}
+
+let rippleGlobalTerpasang = false;
+export function pasangRippleGlobal() {
+  if (rippleGlobalTerpasang || typeof document === "undefined") return;
+  rippleGlobalTerpasang = true;
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.button > 0) return; // hanya klik kiri / sentuhan / pena
+      const el = e.target && e.target.closest ? e.target.closest(".md-ripple-container") : null;
+      if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
+      rippleEffect({ currentTarget: el, clientX: e.clientX, clientY: e.clientY });
+    },
+    { passive: true }
+  );
 }
 
 // Tombol — 4 varian sesuai Material 3 (filled = aksi utama, tonal = aksi
@@ -45,7 +70,7 @@ export const iconBtnClass =
   "md-ripple-container w-10 h-10 flex items-center justify-center rounded-full text-md-on-surface-variant hover:bg-md-on-surface/10 transition";
 // Floating Action Button — aksi utama halaman, bentuk lingkaran khas Android.
 export const fabClass =
-  "md-ripple-container fixed bottom-6 right-6 z-30 w-14 h-14 rounded-full bg-md-primary text-md-on-primary shadow-elevation-3 flex items-center justify-center";
+  "md-ripple-container !fixed bottom-6 right-6 z-30 w-14 h-14 rounded-full bg-md-primary text-md-on-primary shadow-elevation-3 flex items-center justify-center";
 
 // Text field "filled" ala Material 3 — permukaan terisi (bukan sekadar
 // outline), dengan indikator garis bawah yang menebal & berubah warna saat

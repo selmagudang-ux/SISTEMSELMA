@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { Plus, Search, Trash2, PackageCheck, PackageX, Undo2, Truck, ArrowRight, RefreshCw, FileText, Tag } from "lucide-react";
+import { Plus, Search, Trash2, PackageCheck, PackageX, Undo2, Truck, ArrowRight, RefreshCw, FileText, Tag, X } from "lucide-react";
 import { PageHeader, EmptyState, Badge, ModalShell, Field, inputClass } from "../components/ui";
 import { sb, sbAll, bacaPerEntitas, nextKode, entitasSesi, namaUsahaEntitas, alamatEntitas, teleponEntitas, fmtRp, priceCode, ENTITAS_DEFAULT } from "../lib/api";
 import { hariIniLokal } from "../lib/tanggalLokal";
@@ -304,6 +304,7 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
   const [habisPakai, setHabisPakai] = useState([]); // stok barang habis pakai gudang ini (untuk form Buat Transfer)
   const [memuat, setMemuat] = useState(true);
   const [filter, setFilter] = useState("perlu");
+  const [cari, setCari] = useState(""); // pencarian transfer (kode, entitas, SKU/nama barang, catatan, pembuat)
   const [modal, setModal] = useState(null); // {jenis: "buat"} | {jenis: "terima"|"tolak", t}
   const [proses, setProses] = useState(false);
 
@@ -349,8 +350,35 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
     (t.status === "dikirim" && t.entitas_tujuan === entSaya) ||
     (t.entitas_asal === entSaya && qtyKembali(t).length > 0 && t.status !== "dikirim");
 
+  // Kalau kolom pencarian terisi, pencarian berlaku di SEMUA transfer (filter status diabaikan) supaya transfer lama
+  // tidak "hilang" hanya karena tab-nya bukan "Perlu tindakan". Beberapa kata = semuanya harus cocok.
+  const kataCari = cari.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const teksTransfer = (t) =>
+    [
+      t.kode,
+      STATUS[t.status]?.label,
+      namaEnt(t.entitas_asal),
+      namaEnt(t.entitas_tujuan),
+      t.catatan,
+      t.dibuat_oleh_nama,
+      ...(t.items || []).flatMap((it) => [it.sku, it.nama]),
+    ]
+      .filter((v) => v != null && v !== "")
+      .join(" ")
+      .toLowerCase();
   const tampil = rows.filter((t) =>
-    filter === "perlu" ? perluTindakan(t) : filter === "masuk" ? t.entitas_tujuan === entSaya : filter === "keluar" ? t.entitas_asal === entSaya : true
+    kataCari.length > 0
+      ? (() => {
+          const teks = teksTransfer(t);
+          return kataCari.every((k) => teks.includes(k));
+        })()
+      : filter === "perlu"
+      ? perluTindakan(t)
+      : filter === "masuk"
+      ? t.entitas_tujuan === entSaya
+      : filter === "keluar"
+      ? t.entitas_asal === entSaya
+      : true
   );
   const jumlahPerlu = rows.filter(perluTindakan).length;
 
@@ -942,7 +970,27 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
         }
       />
 
-      <div className="flex flex-wrap gap-2 mb-4">
+      <div className="flex items-center gap-2 mb-3 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 max-w-md">
+        <Search size={14} className="text-slate-500" />
+        <input
+          value={cari}
+          onChange={(e) => setCari(e.target.value)}
+          placeholder="Cari transfer: kode, SKU / nama barang, entitas, catatan…"
+          className="bg-transparent outline-none text-sm flex-1 placeholder:text-slate-600"
+        />
+        {cari && (
+          <button type="button" onClick={() => setCari("")} className="text-slate-500 hover:text-slate-300" title="Hapus pencarian">
+            <X size={14} />
+          </button>
+        )}
+      </div>
+      {kataCari.length > 0 && (
+        <p className="text-[11px] text-slate-500 mb-3 -mt-1">
+          Mencari di semua transfer · {tampil.length} hasil
+        </p>
+      )}
+
+      <div className={`flex flex-wrap gap-2 mb-4 ${kataCari.length > 0 ? "opacity-40 pointer-events-none" : ""}`}>
         {[
           ["perlu", `Perlu tindakan${jumlahPerlu ? ` (${jumlahPerlu})` : ""}`],
           ["masuk", "Masuk"],
@@ -962,7 +1010,7 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
       {memuat && !rows.length ? (
         <div className="text-sm text-slate-500 py-10 text-center">Memuat…</div>
       ) : tampil.length === 0 ? (
-        <EmptyState label={filter === "perlu" ? "Tidak ada transfer yang perlu ditindaklanjuti." : "Belum ada transfer."} />
+        <EmptyState label={kataCari.length > 0 ? "Tidak ada transfer yang cocok dengan pencarian." : filter === "perlu" ? "Tidak ada transfer yang perlu ditindaklanjuti." : "Belum ada transfer."} />
       ) : (
         <div className="space-y-3">
           {tampil.map((t) => {

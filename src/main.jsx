@@ -4,6 +4,10 @@ import App from "./App.jsx";
 import ErrorBoundary, { bersihkanFlagReload } from "./components/ErrorBoundary.jsx";
 import "./index.css";
 import { pasangCekVersi } from "./lib/versiBaru";
+import { pasangRippleGlobal } from "./components/ui";
+
+// Efek ripple untuk semua tombol ber-class md-ripple-container (lihat ui.jsx).
+pasangRippleGlobal();
 
 // Cegah nilai input angka (type="number") berubah kalau kursor lagi di
 // atasnya terus di-scroll pakai mouse — ini perilaku bawaan browser yang

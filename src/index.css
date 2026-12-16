@@ -147,8 +147,8 @@
   }
 }
 
-/* Ripple ala Android — dipicu lewat komponen <Ripple/> di ui.jsx yang
-   menambahkan span ".md-ripple-dot" di titik klik lalu membesar+memudar. */
+/* Ripple ala Android — dipicu oleh listener global pasangRippleGlobal() (main.jsx, logikanya di ui.jsx) yang
+   menambahkan span ".md-ripple-dot" di titik sentuh lalu membesar+memudar. */
 @layer utilities {
   .md-ripple-container {
     position: relative;
