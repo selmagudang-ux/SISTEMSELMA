@@ -246,6 +246,99 @@ const adaHargaBaruCheck = (s) => s.harga_asli_baru != null && s.harga_asli_baru 
 // bagian ke-3 kalau SKU dipecah per tanda "-".
 const modelFromSku = (sku) => (sku || "").split("-")[2] || "";
 
+// ---- Aturan SKU & pengelompokan varian ----
+// Aturan: kode SKU harus persis {bahan}{peruntukan}{kategori}-{subkategori}-{model}-{warna}-{ukuran} dari kolom-kolomnya,
+// dan ketujuh kolom itu tidak boleh kosong. SKU Pelengkap, Set, dan Induk memang diketik/diatur manual, jadi dikecualikan.
+// jenisSku: "khusus" (pelengkap/set/induk) | "baku" (sesuai aturan) | "tidak" (tidak sesuai aturan).
+const kolomKosong = (v) => v == null || String(v).trim() === "";
+const skuSeharusnya = (s) => `${s.bahan}${s.peruntukan}${s.kategori}-${s.subkategori}-${s.model}-${s.warna}-${s.ukuran}`;
+function jenisSku(s) {
+  if (s.pelengkap || adalahKelompok(s)) return "khusus";
+  if ([s.bahan, s.peruntukan, s.kategori, s.subkategori, s.model, s.warna, s.ukuran].some(kolomKosong)) return "tidak";
+  return String(s.sku || "").trim().toUpperCase() === skuSeharusnya(s).trim().toUpperCase() ? "baku" : "tidak";
+}
+const KAT_TIDAK_SESUAI = "__tidak_sesuai_aturan__";
+// Satu kartu = satu "induk model": SKU yang bahan, peruntukan, kategori, subkategori, dan modelnya sama digabung,
+// bedanya (warna/ukuran) tampil sebagai varian di dalam kartu.
+const kunciModel = (s) => [s.bahan, s.peruntukan, s.kategori, s.subkategori, s.model].join("|");
+
+function rentangHarga(daftar, kolom) {
+  const angka = daftar.map((x) => x[kolom]).filter((v) => v != null && v !== "").map(Number).filter(Number.isFinite);
+  if (!angka.length) return { teks: fmtRp(daftar[0]?.[kolom]), beda: false };
+  const a = Math.min(...angka);
+  const b = Math.max(...angka);
+  return a === b ? { teks: fmtRp(a), beda: false } : { teks: `${fmtRp(a)} – ${fmtRp(b)}`, beda: true };
+}
+
+function KartuVarian({ varian, master, foto, terpilih, onToggle, onBuka }) {
+  const pertama = varian[0];
+  const kode = `${pertama.bahan}${pertama.peruntukan}${pertama.kategori}-${pertama.subkategori}-${pertama.model}`;
+  const totalStok = varian.reduce((n, v) => n + (Number(v.stok) || 0), 0);
+  const semua = terpilih === varian.length;
+  const hpp = rentangHarga(varian, "hpp");
+  const grosir = rentangHarga(varian, "grosir");
+  const tengah = rentangHarga(varian, "tengah");
+  const ecer = rentangHarga(varian, "ecer");
+  const kecil = (r) => (r.beda ? "text-[11px]" : "text-sm");
+  return (
+    <div className={`relative rounded-xl border bg-slate-900/50 p-4 transition ${semua ? "border-amber-500/60 ring-1 ring-amber-500/30" : "border-slate-800 hover:border-amber-500/40"}`}>
+      <div className="flex items-center gap-3 mb-3">
+        <label className="flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-md border border-slate-700 bg-slate-950 cursor-pointer" title="Pilih semua varian di kartu ini">
+          <input type="checkbox" checked={semua} onChange={onToggle} className="sr-only" />
+          {semua ? <Check size={13} className="text-amber-400" /> : terpilih > 0 ? <span className="w-2 h-0.5 bg-amber-400 rounded" /> : null}
+        </label>
+        {foto ? (
+          <img src={foto} alt={kode} loading="lazy" decoding="async" className="w-12 h-12 rounded-lg object-cover border border-slate-800 flex-shrink-0" />
+        ) : (
+          <div className="w-12 h-12 rounded-lg border border-dashed border-slate-800 flex-shrink-0" />
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="font-mono text-xs text-slate-300 truncate" title={kode}>{kode}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
+            <Badge color="violet">{varian.length} varian</Badge>
+            {totalStok <= 0 ? <Badge color="red">Habis</Badge> : <span className="text-[11px] text-slate-500">Stok {totalStok}</span>}
+          </div>
+        </div>
+      </div>
+      <div className="flex justify-between text-xs mb-1.5">
+        <span className="text-slate-500">HPP</span>
+        <span className="text-slate-400">{hpp.teks}</span>
+      </div>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div>
+          <div className="text-[10px] text-slate-500">Grosir</div>
+          <div className={`${kecil(grosir)} text-slate-200`}>{grosir.teks}</div>
+        </div>
+        <div>
+          <div className="text-[10px] text-slate-500">Tengah</div>
+          <div className={`${kecil(tengah)} text-slate-200`}>{tengah.teks}</div>
+        </div>
+        <div>
+          <div className="text-[10px] text-slate-500">Ecer</div>
+          <div className={`${kecil(ecer)} font-semibold text-amber-400`}>{ecer.teks}</div>
+        </div>
+      </div>
+      <div className="mt-3 pt-3 border-t border-slate-800 flex flex-wrap gap-1.5">
+        {varian.map((v) => {
+          const habis = (Number(v.stok) || 0) <= 0;
+          return (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => onBuka(v)}
+              title={`${v.sku} — klik untuk detail`}
+              className={`text-[11px] rounded-full border px-2 py-1 ${habis ? "border-red-500/40 text-red-300 bg-red-500/10" : "border-slate-700 text-slate-300 hover:border-amber-500/50"} ${v.nonaktif ? "opacity-60" : ""}`}
+            >
+              {labelFor(master || {}, "warna", v.warna)} · {labelFor(master || {}, "ukuran", v.ukuran)} ({v.stok})
+              {adaHargaBaruCheck(v) && <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-red-500 align-middle" title="Ada perubahan harga asli" />}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // Panel editor aturan biaya MP. State ketikan (draft) sengaja ada di komponen ini, bukan di MasterBarang,
 // supaya tiap ketukan tombol hanya merender ulang panel — bukan ribuan kartu SKU.
 function AturanMpPanel({ isSuperadmin, master, kodePT, barisTersimpan, sigTersimpan, mpAktif, hitunganMp, reload, showToast }) {
@@ -616,6 +709,14 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
     setRingkas(v);
     try { localStorage.setItem("sku_kartu_ringkas", v ? "1" : "0"); } catch { /* abaikan */ }
   };
+  // Gabung varian: SKU yang bahan, peruntukan, kategori, subkategori, dan modelnya sama tampil jadi satu kartu bervarian.
+  const [gabungVarian, setGabungVarian] = useState(() => {
+    try { return localStorage.getItem("sku_gabung_varian") !== "0"; } catch { return true; }
+  });
+  const ubahGabung = (v) => {
+    setGabungVarian(v);
+    try { localStorage.setItem("sku_gabung_varian", v ? "1" : "0"); } catch { /* abaikan */ }
+  };
   const [menuHeader, setMenuHeader] = useState(null); // "tambah" | "unduh" — menu di kepala halaman
   const [menuAksi, setMenuAksi] = useState(null); // SKU yang menu aksinya (⋯) sedang terbuka
   const [tampilkanNonaktif, setTampilkanNonaktif] = useState(false); // SKU nonaktif (bekas dihapus) disembunyikan secara default
@@ -665,6 +766,15 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
     });
   };
 
+  const toggleVarian = (varian) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const semua = varian.every((v) => next.has(v.sku));
+      varian.forEach((v) => (semua ? next.delete(v.sku) : next.add(v.sku)));
+      return next;
+    });
+  };
+
   // Daftar kategori unik dari semua SKU yang ada, buat isi dropdown.
   const kategoriOptions = Array.from(
     new Set(skuMaster.map((s) => s.kategori).filter(Boolean))
@@ -687,6 +797,7 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
       if (hanyaPerubahan && !adaHargaBaruCheck(s)) return false;
       if (filterJenis === "set" && !adalahSet(s)) return false;
       if (filterJenis === "induk" && !adalahInduk(s)) return false;
+      if (filterJenis === "tidak" && jenisSku(s) !== "tidak") return false;
       const qLower = q.toLowerCase();
       const cocokQ =
         s.sku.toLowerCase().includes(qLower) ||
@@ -730,27 +841,61 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
   // supaya badge di checkbox selalu nunjukin total sebenarnya.
   const jumlahSet = skuMaster.filter((s) => adalahSet(s) && (tampilkanNonaktif || !s.nonaktif)).length;
   const jumlahInduk = skuMaster.filter((s) => adalahInduk(s) && (tampilkanNonaktif || !s.nonaktif)).length;
+  const jumlahTidakSesuai = useMemo(
+    () => skuMaster.filter((s) => (tampilkanNonaktif || !s.nonaktif) && jenisSku(s) === "tidak").length,
+    [skuMaster, tampilkanNonaktif]
+  );
   const jumlahPerubahan = skuMaster.filter(
     (s) => (tampilkanNonaktif || !s.nonaktif) && adaHargaBaruCheck(s)
   ).length;
 
-  const grouped = useMemo(() => groupByKategori(filtered), [filtered]);
+  // Susunan tampilan: (1) grup "SKU tidak sesuai aturan" di paling atas, (2) sisanya per kategori > subkategori.
+  // Isi tiap subkategori berupa "entri": { s } = satu SKU, atau { varian: [...] } = beberapa SKU satu model digabung.
   const { tampilGrup, sisa } = useMemo(() => {
+    const tidak = [];
+    const baku = [];
+    for (const x of filtered) (jenisSku(x) === "tidak" ? tidak : baku).push(x);
+    const jadikanEntri = (list) => {
+      if (!gabungVarian) return list.map((x) => ({ s: x }));
+      const peta = new Map();
+      const hasil = [];
+      for (const x of list) {
+        if (jenisSku(x) !== "baku") { hasil.push({ s: x }); continue; }
+        const k = kunciModel(x);
+        let e = peta.get(k);
+        if (!e) { e = { kunci: k, varian: [] }; peta.set(k, e); hasil.push(e); }
+        e.varian.push(x);
+      }
+      return hasil.map((e) => (e.varian && e.varian.length === 1 ? { s: e.varian[0] } : e));
+    };
+    const semua = [];
+    if (tidak.length) semua.push({ kategori: KAT_TIDAK_SESUAI, khusus: true, groups: [{ subkategori: "", items: tidak.map((x) => ({ s: x })) }], total: tidak.length });
+    for (const { kategori: kat, groups } of groupByKategori(baku)) {
+      semua.push({
+        kategori: kat,
+        groups: groups.map((g) => ({ subkategori: g.subkategori, items: jadikanEntri(g.items) })),
+        total: groups.reduce((n, g) => n + g.items.length, 0),
+      });
+    }
     let kuota = batas;
+    let jumlahEntri = 0;
+    let tampil = 0;
     const out = [];
-    for (const { kategori: kat, groups } of grouped) {
+    for (const kat of semua) for (const g of kat.groups) jumlahEntri += g.items.length;
+    for (const kat of semua) {
       if (kuota <= 0) break;
       const gs = [];
-      for (const g of groups) {
+      for (const g of kat.groups) {
         if (kuota <= 0) break;
         const its = g.items.slice(0, kuota);
         kuota -= its.length;
+        tampil += its.length;
         gs.push({ ...g, items: its });
       }
-      out.push({ kategori: kat, groups: gs, total: groups.reduce((n, g) => n + g.items.length, 0) });
+      out.push({ ...kat, groups: gs });
     }
-    return { tampilGrup: out, sisa: filtered.length - (batas - kuota) };
-  }, [grouped, filtered, batas]);
+    return { tampilGrup: out, sisa: jumlahEntri - tampil };
+  }, [filtered, batas, gabungVarian]);
   // Ganti filter/pencarian -> mulai lagi dari 60 kartu pertama.
   useEffect(() => {
     setBatas(60);
@@ -1139,6 +1284,11 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
             SKU Induk
           </ChipFilter>
         )}
+        {jumlahTidakSesuai > 0 && (
+          <ChipFilter aktif={filterJenis === "tidak"} jumlah={jumlahTidakSesuai} merah onClick={() => setFilterJenis(filterJenis === "tidak" ? "" : "tidak")}>
+            Tidak sesuai aturan SKU
+          </ChipFilter>
+        )}
         <ChipFilter aktif={hanyaPerubahan} jumlah={jumlahPerubahan} merah onClick={() => setHanyaPerubahan(!hanyaPerubahan)}>
           Perubahan harga
         </ChipFilter>
@@ -1176,6 +1326,14 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
               Lengkap
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => ubahGabung(!gabungVarian)}
+            title="Gabungkan SKU yang bahan, peruntukan, kategori, subkategori, dan modelnya sama jadi satu kartu bervarian"
+            className={`rounded-lg border px-3 py-1.5 text-xs ${gabungVarian ? "border-amber-500/50 bg-amber-500/20 text-amber-300" : "border-slate-800 text-slate-400 hover:text-slate-200"}`}
+          >
+            Gabung varian
+          </button>
         </div>
       </div>
       {filtered.length === 0 ? (
@@ -1184,22 +1342,47 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
         />
       ) : (
         <div className="space-y-6">
-          {tampilGrup.map(({ kategori, groups, total }) => (
+          {tampilGrup.map(({ kategori, groups, total, khusus }) => (
             <div key={kategori}>
               <div className="flex items-center gap-2 mb-2">
-                <h3 className="text-sm font-semibold text-amber-400">{kategoriLabel(kategori)}</h3>
+                {khusus ? (
+                  <h3 className="text-sm font-semibold text-red-400">SKU tidak sesuai aturan</h3>
+                ) : (
+                  <h3 className="text-sm font-semibold text-amber-400">{kategoriLabel(kategori)}</h3>
+                )}
                 <span className="text-[11px] text-slate-500">
                   ({total} SKU)
                 </span>
               </div>
+              {khusus && (
+                <p className="text-[11px] text-slate-500 mb-2">
+                  Kode SKU-nya tidak sama dengan susunan {"{bahan}{peruntukan}{kategori}-{subkategori}-{model}-{warna}-{ukuran}"} dari kolomnya, atau ada kolom yang kosong. Periksa lalu perbaiki.
+                </p>
+              )}
               <div className="space-y-4">
                 {groups.map(({ subkategori, items: subItems }) => (
                   <div key={subkategori}>
-                    <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1.5 pl-1">
-                      {subkategoriLabel(subkategori)}
-                    </div>
+                    {subkategori && (
+                      <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1.5 pl-1">
+                        {subkategoriLabel(subkategori)}
+                      </div>
+                    )}
                     <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 ${ringkas ? "xl:grid-cols-4" : ""}`}>
-                      {subItems.map((s) => {
+                      {subItems.map((entri) => {
+                        if (entri.varian) {
+                          return (
+                            <KartuVarian
+                              key={entri.kunci}
+                              varian={entri.varian}
+                              master={master}
+                              foto={entri.varian.map((v) => fotoPerSku.get(v.sku)).find(Boolean) || null}
+                              terpilih={entri.varian.filter((v) => selected.has(v.sku)).length}
+                              onToggle={() => toggleVarian(entri.varian)}
+                              onBuka={(v) => setModal({ type: "detail-sku", item: v })}
+                            />
+                          );
+                        }
+                        const s = entri.s;
                         const adaHargaBaru = adaHargaBaruCheck(s);
                         const foto = fotoPerSku.get(s.sku) || null;
                         const dipilih = selected.has(s.sku);
