@@ -137,6 +137,21 @@ function gantiLabelStore(nodes, label) {
   });
 }
 
+// Satu tombol navigasi bawah. Latar "pil" aktifnya digambar terpisah oleh <nav> (satu penanda yang meluncur
+// antar tombol), jadi di sini hanya warna ikon/teks. Didefinisikan di luar MobileApp supaya tidak dibuat ulang
+// tiap render (kalau dibuat ulang, tombolnya ikut dipasang ulang dan transisi tidak sempat jalan).
+function NavItem({ aktif, onClick, Ikon, label, badge = 0 }) {
+  return (
+    <button onClick={onClick} className="relative z-10 flex-1 flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium min-w-0 active:scale-95 transition-transform">
+      <span className={`relative px-4 py-1 rounded-full transition-colors duration-200 ${aktif ? "text-md-on-primary-container" : "text-md-on-surface-variant"}`}>
+        <Ikon size={20} />
+        <BadgeAngka n={badge} className="absolute -top-0.5 right-1.5 !min-w-[16px] !h-[16px]" />
+      </span>
+      <span className={`truncate max-w-full px-1 transition-colors duration-200 ${aktif ? "text-md-on-surface" : "text-md-on-surface-variant"}`}>{label}</span>
+    </button>
+  );
+}
+
 export default function MobileApp() {
   // Sesi tab, atau dipulihkan dari "Ingat saya di HP ini" (7 hari) — mis. saat dibuka dari ketukan notifikasi.
   const [session, setSession] = useState(() => pulihkanSesiIngat());
@@ -328,15 +343,25 @@ export default function MobileApp() {
   const Komponen = layarMuat?.kunci === kunci ? layarMuat.Komponen : null;
   const judul = terakhir ? rapikanLabel(terakhir.label) : "SELMA ERP";
   const dihalamanBeranda = !jejak;
-  const NavItem = ({ aktif, onClick, Ikon, label, badge = 0 }) => (
-    <button onClick={onClick} className="flex-1 flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium min-w-0">
-      <span className={`relative px-4 py-1 rounded-full transition ${aktif ? "bg-md-primary-container text-md-on-primary-container" : "text-md-on-surface-variant"}`}>
-        <Ikon size={20} />
-        <BadgeAngka n={badge} className="absolute -top-0.5 right-1.5 !min-w-[16px] !h-[16px]" />
-      </span>
-      <span className={`truncate max-w-full px-1 ${aktif ? "text-md-on-surface" : "text-md-on-surface-variant"}`}>{label}</span>
-    </button>
-  );
+
+  // Daftar tombol navigasi bawah + posisi tombol yang aktif (untuk penanda pil yang meluncur).
+  const itemNav = (() => {
+    const daftar = [
+      { key: "beranda", aktif: dihalamanBeranda, onClick: () => buka([]), Ikon: Home, label: "Beranda", badge: 0 },
+      ...pin.map((n) => ({ key: n.key, aktif: path[0] === n.key, onClick: () => buka([n.key]), Ikon: n.icon || LayoutGrid, label: rapikanLabel(n.label), badge: badges[n.key] || 0 })),
+    ];
+    if (lainnya) {
+      daftar.push({
+        key: "lainnya",
+        aktif: path[0] === "lainnya" || (!!path[0] && !pin.some((n) => n.key === path[0])),
+        onClick: () => buka(["lainnya"]),
+        Ikon: MoreHorizontal,
+        label: "Lainnya",
+        badge: lainnya.children.reduce((a, c) => a + (badges[c.key] || 0), 0),
+      });
+    }
+    return { daftar, indexAktif: daftar.findIndex((n) => n.aktif) };
+  })();
 
   return (
     <div className="bg-md-surface text-md-on-surface flex flex-col" style={{ height: "100dvh", minHeight: "-webkit-fill-available" }}>
@@ -390,6 +415,8 @@ export default function MobileApp() {
             </span>
           </div>
         )}
+        {/* Div ber-key per layar: tiap pindah layar isinya memudar masuk (lihat .halaman-masuk di index.css). */}
+        <div key={dihalamanBeranda ? "beranda" : path.join("/")} className="halaman-masuk min-h-full">
         {dihalamanBeranda ? (
           <Beranda session={session} tree={tree} buka={buka} badges={badges} perlu={perlu} bukaNotif={bukaNotif} />
         ) : adaDaftar ? (
@@ -411,26 +438,24 @@ export default function MobileApp() {
         ) : layarMuat?.kunci === kunci ? (
           <LayarSegeraHadir label={judul} />
         ) : (
-          <div className="h-full flex items-center justify-center text-md-on-surface-variant">
+          <div className="py-24 flex items-center justify-center text-md-on-surface-variant">
             <Loader2 size={20} className="animate-spin" />
           </div>
         )}
+        </div>
       </main>
 
-      <nav className="flex items-stretch border-t border-md-outline-variant bg-md-container-low" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-        <NavItem aktif={dihalamanBeranda} onClick={() => buka([])} Ikon={Home} label="Beranda" />
-        {pin.map((n) => (
-          <NavItem key={n.key} aktif={path[0] === n.key} onClick={() => buka([n.key])} Ikon={n.icon || LayoutGrid} label={rapikanLabel(n.label)} badge={badges[n.key] || 0} />
-        ))}
-        {lainnya && (
-          <NavItem
-            aktif={path[0] === "lainnya" || (!!path[0] && !pin.some((n) => n.key === path[0]))}
-            onClick={() => buka(["lainnya"])}
-            Ikon={MoreHorizontal}
-            label="Lainnya"
-            badge={lainnya.children.reduce((a, c) => a + (badges[c.key] || 0), 0)}
+      <nav className="relative flex items-stretch border-t border-md-outline-variant bg-md-container-low" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+        {itemNav.indexAktif >= 0 && (
+          <span
+            aria-hidden
+            className="absolute z-0 rounded-full bg-md-primary-container pointer-events-none transition-[left] duration-300 ease-out"
+            style={{ left: `${((itemNav.indexAktif + 0.5) * 100) / itemNav.daftar.length}%`, top: 8, width: 56, height: 28, transform: "translateX(-50%)" }}
           />
         )}
+        {itemNav.daftar.map((n) => (
+          <NavItem key={n.key} aktif={n.aktif} onClick={n.onClick} Ikon={n.Ikon} label={n.label} badge={n.badge} />
+        ))}
       </nav>
     </div>
   );
