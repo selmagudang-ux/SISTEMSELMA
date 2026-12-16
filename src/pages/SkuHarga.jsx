@@ -270,7 +270,7 @@ function rentangHarga(daftar, kolom) {
   return a === b ? { teks: fmtRp(a), beda: false } : { teks: `${fmtRp(a)} – ${fmtRp(b)}`, beda: true };
 }
 
-function KartuVarian({ varian, master, foto, terpilih, onToggle, onBuka }) {
+function KartuVarian({ varian, master, foto, terpilih, onToggle, onBuka, onBukaKartu }) {
   const pertama = varian[0];
   const kode = `${pertama.bahan}${pertama.peruntukan}${pertama.kategori}-${pertama.subkategori}-${pertama.model}`;
   const totalStok = varian.reduce((n, v) => n + (Number(v.stok) || 0), 0);
@@ -281,9 +281,12 @@ function KartuVarian({ varian, master, foto, terpilih, onToggle, onBuka }) {
   const ecer = rentangHarga(varian, "ecer");
   const kecil = (r) => (r.beda ? "text-[11px]" : "text-sm");
   return (
-    <div className={`relative rounded-xl border bg-slate-900/50 p-4 transition ${semua ? "border-amber-500/60 ring-1 ring-amber-500/30" : "border-slate-800 hover:border-amber-500/40"}`}>
+    <div
+      onClick={onBukaKartu}
+      className={`relative rounded-xl border bg-slate-900/50 p-4 cursor-pointer transition ${semua ? "border-amber-500/60 ring-1 ring-amber-500/30" : "border-slate-800 hover:border-amber-500/40"}`}
+    >
       <div className="flex items-center gap-3 mb-3">
-        <label className="flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-md border border-slate-700 bg-slate-950 cursor-pointer" title="Pilih semua varian di kartu ini">
+        <label onClick={(e) => e.stopPropagation()} className="flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-md border border-slate-700 bg-slate-950 cursor-pointer" title="Pilih semua varian di kartu ini">
           <input type="checkbox" checked={semua} onChange={onToggle} className="sr-only" />
           {semua ? <Check size={13} className="text-amber-400" /> : terpilih > 0 ? <span className="w-2 h-0.5 bg-amber-400 rounded" /> : null}
         </label>
@@ -325,7 +328,7 @@ function KartuVarian({ varian, master, foto, terpilih, onToggle, onBuka }) {
             <button
               key={v.id}
               type="button"
-              onClick={() => onBuka(v)}
+              onClick={(e) => { e.stopPropagation(); onBuka(v); }}
               title={`${v.sku} — klik untuk detail`}
               className={`text-[11px] rounded-full border px-2 py-1 ${habis ? "border-red-500/40 text-red-300 bg-red-500/10" : "border-slate-700 text-slate-300 hover:border-amber-500/50"} ${v.nonaktif ? "opacity-60" : ""}`}
             >
@@ -717,6 +720,7 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
     setGabungVarian(v);
     try { localStorage.setItem("sku_gabung_varian", v ? "1" : "0"); } catch { /* abaikan */ }
   };
+  const [bukaVarian, setBukaVarian] = useState(null); // kunci model (kunciModel) yang daftar variannya sedang dibuka
   const [menuHeader, setMenuHeader] = useState(null); // "tambah" | "unduh" — menu di kepala halaman
   const [menuAksi, setMenuAksi] = useState(null); // SKU yang menu aksinya (⋯) sedang terbuka
   const [tampilkanNonaktif, setTampilkanNonaktif] = useState(false); // SKU nonaktif (bekas dihapus) disembunyikan secara default
@@ -1115,6 +1119,52 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
           />
         );
       })()}
+      {bukaVarian && (() => {
+        const daftar = skuMaster.filter((x) => (tampilkanNonaktif || !x.nonaktif) && jenisSku(x) === "baku" && kunciModel(x) === bukaVarian);
+        if (!daftar.length) return null;
+        const p0 = daftar[0];
+        const kode = `${p0.bahan}${p0.peruntukan}${p0.kategori}-${p0.subkategori}-${p0.model}`;
+        return (
+          <Kerangka judul={`Varian — ${kode}`} onClose={() => setBukaVarian(null)} lebar="sm:max-w-lg">
+            <div className="text-[11px] text-slate-500">
+              {daftar.length} varian · total stok {daftar.reduce((n, v) => n + (Number(v.stok) || 0), 0)}. Klik salah satu untuk melihat detail SKU-nya.
+            </div>
+            <div className="space-y-1.5">
+              {daftar.map((v) => {
+                const foto = fotoPerSku.get(v.sku) || null;
+                const rak = rakPerSku.get(v.sku) || "";
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => {
+                      setBukaVarian(null);
+                      setModal({ type: "detail-sku", item: v });
+                    }}
+                    className="w-full flex items-center gap-3 text-left bg-slate-950/60 border border-slate-800 hover:border-amber-500/40 rounded-lg px-3 py-2"
+                  >
+                    {foto ? (
+                      <img src={foto} alt={v.sku} loading="lazy" className="w-10 h-10 rounded-lg object-cover border border-slate-800 flex-shrink-0" />
+                    ) : (
+                      <div className="w-10 h-10 rounded-lg border border-dashed border-slate-800 flex-shrink-0" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm text-slate-200 truncate">{labelFor(master || {}, "warna", v.warna)} · {labelFor(master || {}, "ukuran", v.ukuran)}</div>
+                      <div className="font-mono text-[11px] text-slate-500 truncate">{v.sku}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {(Number(v.stok) || 0) > 0 ? `Stok ${v.stok}` : "Habis"}
+                        {rak && <span className="ml-2 font-mono text-sky-400">{rak}</span>}
+                        <span className="ml-2">Grosir {fmtRp(v.grosir)} · Tengah {fmtRp(v.tengah)}</span>
+                      </div>
+                    </div>
+                    <div className="text-xs text-amber-400 flex-shrink-0">{fmtRp(v.ecer)}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </Kerangka>
+        );
+      })()}
       {isiInduk && (() => {
         const induk = skuMaster.find((x) => x.sku === isiInduk);
         if (!induk) return null;
@@ -1379,6 +1429,7 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
                               terpilih={entri.varian.filter((v) => selected.has(v.sku)).length}
                               onToggle={() => toggleVarian(entri.varian)}
                               onBuka={(v) => setModal({ type: "detail-sku", item: v })}
+                              onBukaKartu={() => setBukaVarian(entri.kunci)}
                             />
                           );
                         }
