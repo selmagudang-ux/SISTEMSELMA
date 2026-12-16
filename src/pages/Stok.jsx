@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from "react";
-import { bisa } from "../lib/constants";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { bisa, fiturMatiEntitas } from "../lib/constants";
 import { Search, AlertTriangle, CheckCircle2, MinusCircle, Download, Package, PackageX, PackageSearch, ArrowDownUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { PageHeader, EmptyState, Badge, StatCard } from "../components/ui";
-import { fmtTgl, downloadCsv } from "../lib/api";
+import { fmtTgl, downloadCsv, sb, entitasSesi, kodeHoldingSaatIni } from "../lib/api";
+import { MintaKePusatModal } from "./PermintaanStok";
 import { AMBANG_MENIPIS_RESTOCK } from "../lib/constants";
 import { cariSkuDariBarcode } from "../lib/code128";
 import { TombolScanKamera } from "../components/ScanKamera";
@@ -33,7 +34,7 @@ const compareModel = (a, b, arah = 1) => {
 };
 
 export default function Stok({ sub, skuMaster, penempatan, stockHistory, pengajuanRestock, session, setModal, master, reload, showToast }) {
-  if (sub === "menipis") return <StokMenipis skuMaster={skuMaster} pengajuanRestock={pengajuanRestock} session={session} setModal={setModal} />;
+  if (sub === "menipis") return <StokMenipis skuMaster={skuMaster} pengajuanRestock={pengajuanRestock} session={session} setModal={setModal} master={master} showToast={showToast} />;
   if (sub === "keluar") return <BarangKeluar skuMaster={skuMaster} setModal={setModal} />;
   if (sub === "hitung") return <StokOpname skuMaster={skuMaster} setModal={setModal} />;
   if (sub === "riwayat") return <RiwayatStok stockHistory={stockHistory} />;
@@ -45,8 +46,37 @@ export default function Stok({ sub, skuMaster, penempatan, stockHistory, pengaju
 // restock dari tempat yang sama dengan kerja stok sehari-hari. Sisi
 // approve-nya ada di menu sidebar tersendiri "Persetujuan Restok"
 // (owner/superadmin saja — lihat pages/PersetujuanRestock.jsx).
-function StokMenipis({ skuMaster, pengajuanRestock, session, setModal }) {
+function StokMenipis({ skuMaster, pengajuanRestock, session, setModal, master, showToast }) {
   const bisaAjukan = bisa(session?.role, "stok.ajukan_restock");
+
+  // "Minta ke Pusat": hanya untuk akun CABANG (bukan akun Pusat/Holding sendiri) yang punya izin
+  // "Meminta barang ke entitas lain", dan hanya kalau Pusat terdaftar serta fitur stoknya aktif.
+  const entSaya = entitasSesi();
+  const pusat = kodeHoldingSaatIni();
+  const adaPusat =
+    !!pusat &&
+    pusat !== entSaya &&
+    (master?.entitas || []).some((e) => e.kode === pusat && !fiturMatiEntitas(master, e.kode).includes("stok"));
+  const bisaMintaPusat = adaPusat && bisa(session?.role, "stok.minta_entitas");
+  const [mintaSku, setMintaSku] = useState(null); // SKU yang sedang diminta ke Pusat (membuka form)
+  const [diminta, setDiminta] = useState(() => new Set()); // SKU yang sudah diminta ke Pusat dan masih menunggu
+
+  const muatDiminta = useCallback(async () => {
+    if (!adaPusat) return;
+    try {
+      const rows =
+        (await sb(
+          `permintaan_stok?entitas_peminta=eq.${encodeURIComponent(entSaya)}&entitas_pemberi=eq.${encodeURIComponent(pusat)}&status=eq.menunggu&select=items`
+        )) || [];
+      setDiminta(new Set(rows.flatMap((r) => (r.items || []).map((it) => it.sku))));
+    } catch {
+      setDiminta(new Set()); // tabel belum ada / gagal dimuat: badge saja yang hilang
+    }
+  }, [adaPusat, entSaya, pusat]);
+  useEffect(() => {
+    muatDiminta();
+  }, [muatDiminta]);
+
   const [q, setQ] = useState("");
   const [halaman, setHalaman] = useState(1);
 
@@ -121,6 +151,7 @@ function StokMenipis({ skuMaster, pengajuanRestock, session, setModal }) {
                     ) : (
                       <span className="text-amber-400 font-medium">Sisa {s.stok}</span>
                     )}
+                    {diminta.has(s.sku) && <Badge color="sky">Diminta ke Pusat · menunggu</Badge>}
                     {pengajuan?.status === "menunggu" && <Badge color="amber">Menunggu Respon</Badge>}
                     {pengajuan?.status === "disetujui" && <Badge color="emerald">Disetujui Owner</Badge>}
                     {pengajuan?.status === "ditolak" && <Badge color="red">Ditolak Owner</Badge>}
@@ -129,14 +160,26 @@ function StokMenipis({ skuMaster, pengajuanRestock, session, setModal }) {
                     )}
                   </div>
                 </div>
-                {bisaAjukan && (
-                  <button
-                    disabled={sudahDiajukan}
-                    onClick={() => setModal({ type: "ajukan-restock", item: s })}
-                    className="shrink-0 text-[11px] font-medium px-3 py-1.5 rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent"
-                  >
-                    {sudahDiajukan ? "Sudah diajukan" : "Ajukan Order →"}
-                  </button>
+                {(bisaAjukan || bisaMintaPusat) && (
+                  <div className="shrink-0 flex items-center gap-2 flex-wrap justify-end">
+                    {bisaMintaPusat && (
+                      <button
+                        onClick={() => setMintaSku(s)}
+                        className="text-[11px] font-medium px-3 py-1.5 rounded-md border border-amber-500/40 text-amber-300 hover:bg-amber-500/10"
+                      >
+                        Minta ke Pusat →
+                      </button>
+                    )}
+                    {bisaAjukan && (
+                      <button
+                        disabled={sudahDiajukan}
+                        onClick={() => setModal({ type: "ajukan-restock", item: s })}
+                        className="text-[11px] font-medium px-3 py-1.5 rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent"
+                      >
+                        {sudahDiajukan ? "Sudah diajukan" : "Ajukan Order →"}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             );
@@ -173,6 +216,19 @@ function StokMenipis({ skuMaster, pengajuanRestock, session, setModal }) {
             </div>
           )}
         </div>
+      )}
+      {mintaSku && (
+        <MintaKePusatModal
+          sku={mintaSku}
+          pusat={pusat}
+          skuMaster={skuMaster}
+          master={master}
+          entSaya={entSaya}
+          session={session}
+          showToast={showToast}
+          onClose={() => setMintaSku(null)}
+          onSelesai={muatDiminta}
+        />
       )}
     </div>
   );

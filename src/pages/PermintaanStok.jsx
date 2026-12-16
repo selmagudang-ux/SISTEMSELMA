@@ -56,6 +56,55 @@ export function statusPermintaan(p, transfers) {
   return { label: "Disetujui — dalam perjalanan", color: "sky", akhir: false };
 }
 
+// Isi baris permintaan_stok yang dikirim ke database (dipakai tab Permintaan Stok dan tombol "Minta ke Pusat" di Stok Menipis).
+function bodyPermintaan({ entSaya, pemberi, daftar, catatan, session }) {
+  return {
+    kode: kodePermintaan(),
+    entitas_peminta: entSaya,
+    entitas_pemberi: pemberi,
+    items: daftar.map((d) =>
+      d.jenis === "habis_pakai"
+        ? { jenis: "habis_pakai", sku: `${d.nama} (habis pakai)`, nama: d.nama, satuan: d.satuan || "pcs", qty: d.jumlah, qty_dikirim: 0 }
+        : { sku: d.sku, qty: d.jumlah, qty_dikirim: 0 }
+    ),
+    catatan: catatan || null,
+    dibuat_oleh: session?.username || null,
+    dibuat_oleh_nama: session?.nama || session?.username || null,
+  };
+}
+
+// Dipakai dari Stok > Stok Menipis (akun cabang): form Minta Barang yang sudah terisi SKU-nya dan tujuan Pusat,
+// tinggal isi qty. Mengirim ke tabel & alur yang sama dengan tab Permintaan Stok (Pusat: Setujui & Kirim / Tolak).
+export function MintaKePusatModal({ sku, pusat, skuMaster, master, entSaya, session, onClose, onSelesai, showToast }) {
+  const [saving, setSaving] = useState(false);
+  const namaPusat = (master?.entitas || []).find((e) => e.kode === pusat)?.label || pusat;
+  const kirim = async (pemberi, daftar, catatan) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await sb("permintaan_stok", { method: "POST", body: JSON.stringify(bodyPermintaan({ entSaya, pemberi, daftar, catatan, session })) });
+      showToast?.("Permintaan terkirim — menunggu persetujuan " + namaPusat);
+      onSelesai?.();
+      onClose();
+    } catch (e) {
+      showToast?.(e?.message || "Gagal mengirim permintaan", "err", 6000);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <FormMinta
+      skuMaster={skuMaster}
+      master={master}
+      entSaya={entSaya}
+      saving={saving}
+      awal={{ pemberi: pusat, pilih: [{ src: sku, jumlah: 1 }] }}
+      onClose={onClose}
+      onSubmit={kirim}
+    />
+  );
+}
+
 export default function PermintaanStok({
   rows, transfers, habisPakai = [], entSaya, namaEnt, skuMaster, master, session, bisaMinta, bisaKirim, bisaHapus = false, onHapus, proses, jalankan, muat, memuat, tabelAda, onSetujui,
 }) {
@@ -76,22 +125,7 @@ export default function PermintaanStok({
   // ---------- Peminta: buat permintaan ----------
   const minta = (pemberi, daftar, catatan) =>
     jalankan(async () => {
-      await sb("permintaan_stok", {
-        method: "POST",
-        body: JSON.stringify({
-          kode: kodePermintaan(),
-          entitas_peminta: entSaya,
-          entitas_pemberi: pemberi,
-          items: daftar.map((d) =>
-            d.jenis === "habis_pakai"
-              ? { jenis: "habis_pakai", sku: `${d.nama} (habis pakai)`, nama: d.nama, satuan: d.satuan || "pcs", qty: d.jumlah, qty_dikirim: 0 }
-              : { sku: d.sku, qty: d.jumlah, qty_dikirim: 0 }
-          ),
-          catatan: catatan || null,
-          dibuat_oleh: session?.username || null,
-          dibuat_oleh_nama: session?.nama || session?.username || null,
-        }),
-      });
+      await sb("permintaan_stok", { method: "POST", body: JSON.stringify(bodyPermintaan({ entSaya, pemberi, daftar, catatan, session })) });
     }, "Permintaan terkirim — menunggu persetujuan " + namaEnt(pemberi));
 
   // ---------- Peminta: batalkan (hanya selama masih menunggu) ----------
@@ -260,15 +294,15 @@ export default function PermintaanStok({
   );
 }
 
-function FormMinta({ skuMaster, habisPakai = [], master, entSaya, saving, onClose, onSubmit }) {
+function FormMinta({ skuMaster, habisPakai = [], master, entSaya, saving, onClose, onSubmit, awal }) {
   const pilihanPemberi = (master?.entitas || []).filter(
     (e) => e.kode !== entSaya && !fiturMatiEntitas(master, e.kode).includes("stok")
   );
-  const [pemberi, setPemberi] = useState("");
+  const [pemberi, setPemberi] = useState(awal?.pemberi || "");
   const [catatan, setCatatan] = useState("");
   const [jenisCari, setJenisCari] = useState("sku"); // "sku" = barang dagangan | "habis_pakai"
   const [q, setQ] = useState("");
-  const [pilih, setPilih] = useState([]); // [{src, jumlah, jenis?, satuan?}]
+  const [pilih, setPilih] = useState(awal?.pilih || []); // [{src, jumlah, jenis?, satuan?}]
   const modeHP = jenisCari === "habis_pakai";
 
   // Peminta boleh memilih SKU apa pun di katalog (stok sendiri boleh 0 — justru itu alasan meminta).
