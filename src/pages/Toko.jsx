@@ -270,7 +270,7 @@ export default function Toko() {
             .catch(() => ambil(`toko_pembayaran?select=wa&entitas=eq.${encodeURIComponent(kode)}`))
             .catch(() => []),
           ambil(`items?select=sku,foto_url,created_at&entitas=eq.${encodeURIComponent(kode)}&foto_url=not.is.null&order=created_at.desc`),
-          // Versi baru mengirim [{sku, terjual}] (maks. 50); kalau belum ada di database, pakai fungsi lama (daftar SKU saja, 12 teratas).
+          // Versi baru mengirim [{sku, terjual}] untuk bulan berjalan (maks. 50); kalau belum ada di database, pakai fungsi lama (daftar SKU saja, 90 hari, 12 teratas).
           panggilRpc("produk_terlaris_web_jumlah", { p_entitas: kode, p_limit: 50 }).catch(() => panggilRpc("produk_terlaris_web", { p_entitas: kode })).catch(() => []),
         ]);
         const fotoPer = new Map();
@@ -546,7 +546,7 @@ export default function Toko() {
             {[["Produk Spesial", grupSpesial, grupSpesial, false], ["Produk Terbaru", grupBaru, grupBaruSemua, false], ["Produk Terlaris", grupLaris, grupLarisSemua, true]].map(([judul, isi, semua, denganTerjual]) => isi.length > 0 && (
               <section key={judul}>
                 <div className="flex items-baseline justify-between mb-2">
-                  <h2 className="font-bold text-lg">{judul}</h2>
+                  <h2 className="font-bold text-lg">{judul}{denganTerjual && <span className="ml-1.5 text-xs font-normal text-stone-500">bulan ini</span>}</h2>
                   <button onClick={() => lihatBagian(judul, semua, denganTerjual)} className="text-sm text-[color:var(--toko,#004aad)] font-semibold">Lihat semua</button>
                 </div>
                 <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0", denganTerjual))}</div>
@@ -564,7 +564,7 @@ export default function Toko() {
           bagian && cari.trim() === "" && kategori === "" ? (
             <>
               <div className="flex items-baseline justify-between gap-2 mb-3">
-                <h2 className="font-bold text-lg">{bagian.judul} <span className="text-sm font-normal text-stone-500">({bagian.isi.length})</span></h2>
+                <h2 className="font-bold text-lg">{bagian.judul} <span className="text-sm font-normal text-stone-500">({bagian.isi.length}){bagian.terjual ? ", bulan ini" : ""}</span></h2>
                 <button onClick={() => { setBagian(null); window.scrollTo({ top: 0 }); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold shrink-0">Semua produk</button>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5">
