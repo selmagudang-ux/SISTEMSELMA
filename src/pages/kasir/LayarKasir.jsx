@@ -7,6 +7,7 @@ import { hitungItem, hitungKeranjang, buatJerami, namaTampil } from "./kasirHitu
 import { muatPromoKasir, petaPromoAktif, tanggalHariIni as tanggalHariIniKasir, hargaSetelahPromo, labelDiskon, tglPendek, muatDataPaket, paketKeBarisPromo, paketBerlaku, statusPaket, normKat } from "./kasirPromo";
 import ModalBayar from "./ModalBayar";
 import { buatKunci } from "./kasirApi";
+import { usePromoGrosir, useMinQtyEcer, hitungPromoGrosir, labelPromo } from "../../lib/promoGrosir";
 import { simpanKeranjangTersimpan, hapusKeranjangTersimpan, muatKeranjangTersimpan } from "./kasirKeranjang";
 import KeranjangTersimpan from "./KeranjangTersimpan";
 import ModalItemManual from "./ModalItemManual";
@@ -84,7 +85,7 @@ async function muatBarangMaster() {
   }
   return (rows || []).map((r) => ({ ...r, foto_url: terbaru.get(r.sku)?.url || null }));
 }
-const dariMaster = (r, kunciHarga = "grosir") => ({ ...r, ecer: r[kunciHarga], grosir: 0, foto: r.foto_url || null, skuGudang: r.sku });
+const dariMaster = (r, kunciHarga = "grosir") => ({ ...r, ecer: r[kunciHarga], grosir: 0, hargaGrosirMaster: Number(r.grosir) || 0, foto: r.foto_url || null, skuGudang: r.sku });
 // Daftar pelanggan Menu Grosir (difilter per PT otomatis oleh sbAll). Dipakai mode Master Barang.
 const muatDaftarPelanggan = async () => (await sbAll("grosir_pelanggan?select=id,kode,nama,kategori,wa&order=nama")) || [];
 const MAKS_HASIL = 40;
@@ -991,7 +992,7 @@ export default function LayarKasir({ session, versiData = 0, pilihMaster = null,
   const grosirJalan = daftarPaket.filter((p) => p.jenis === "grosir" && statusPaket(p, hariIni) === "berjalan");
   const grosirTercapai = grosirJalan.filter((p) => totalQty >= p.min_qty);
   const katSku = new Map(skuList.map((s) => [s.sku, normKat(s.kategori)]));
-  const itemsH = grosirTercapai.length
+  const itemsPaket = grosirTercapai.length
     ? items.map((it) => {
         const hg = grosirMap.get(it.sku);
         if (!(hg > 0)) return it;
@@ -999,8 +1000,33 @@ export default function LayarKasir({ session, versiData = 0, pilihMaster = null,
         return grosirTercapai.some((p) => paketBerlaku(p, it.sku, kat)) ? { ...it, hargaGrosirAktif: hg } : it;
       })
     : items;
-  const ringkas = hitungKeranjang(itemsH, diskonTrx);
-  const totalDiskonItem = itemsH.reduce((a, it) => a + hitungItem(it).diskon, 0);
+  // Mode Master Barang: pelanggan kategori Ecer + total qty mencapai batas (Grosir > Promo Grosir) -> harga grosir.
+  // Barang Toko yang ikut di keranjang tidak diganti. Sama dengan aturan di Grosir > Buat Pesanan.
+  const { minQty: minQtyEcer } = useMinQtyEcer();
+  const itemsH =
+    modeMaster && pelangganAktif?.kategori === "ecer" && minQtyEcer > 0 && totalQty >= minQtyEcer
+      ? itemsPaket.map((it) => {
+          if (it.asal === "toko") return it;
+          const hg = skuList.find((s) => s.sku === it.sku)?.hargaGrosirMaster;
+          return hg > 0 ? { ...it, hargaGrosirAktif: hg } : it;
+        })
+      : itemsPaket;
+  // Promo Grosir otomatis (aturan: Grosir > Semua Pesanan > Promo Grosir). Hanya untuk transaksi mode Grosir
+  // (Master Barang). Harga grosir per barang itu tingkatan harga, bukan promo, jadi promo ini DITUMPUK di atasnya:
+  // dihitung dari subtotal setelah harga grosir/diskon item, lalu dikurangkan sebagai bagian dari diskon transaksi.
+  const { rules: promoGrosirRules } = usePromoGrosir();
+  const dasarPromo = hitungKeranjang(itemsH, diskonTrx);
+  const promoGrosir = modeMaster
+    ? hitungPromoGrosir(promoGrosirRules, { subtotal: dasarPromo.subtotal, qty: dasarPromo.jumlahQty, tanggal: hariIni })
+    : null;
+  const ringkas = hitungKeranjang(itemsH, diskonTrx, promoGrosir?.potongan || 0);
+  // Harga grosir ditampilkan sebagai HARGA (bukan potongan). Data yang disimpan tetap harga normal + diskon,
+  // karena database mencocokkan harga normal (HARGA_BERUBAH).
+  const potonganGrosir = itemsH.reduce((a, it) => {
+    const h = hitungItem(it);
+    return a + (h.grosir ? h.diskonPromo : 0);
+  }, 0);
+  const totalDiskonItem = itemsH.reduce((a, it) => a + hitungItem(it).diskon, 0) - potonganGrosir;
   useEffect(() => {
     if (!items.length) setKeranjangHp(false);
   }, [items.length]);
@@ -1382,7 +1408,7 @@ export default function LayarKasir({ session, versiData = 0, pilihMaster = null,
                         {it.nama}
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                        {it.manual ? `${it.sku} (manual)` : it.sku} · <span className="tabular-nums">{fmtRp(it.harga)}</span>
+                        {it.manual ? `${it.sku} (manual)` : it.sku} · <span className="tabular-nums">{fmtRp(h.grosir ? it.hargaGrosirAktif : it.harga)}</span>
                         {it.asal === "toko" && <span className="ml-1.5 inline-flex items-center text-[10px] font-bold bg-amber-500/15 text-amber-300 rounded-full px-1.5 py-px">Toko · harga toko</span>}
                       </div>
                     </div>
@@ -1420,22 +1446,16 @@ export default function LayarKasir({ session, versiData = 0, pilihMaster = null,
                       </button>
                     </div>
                     <div className="text-right">
-                      {h.diskon > 0 && <div className="text-[11px] text-slate-500 line-through tabular-nums">{fmtRp(h.kotor)}</div>}
+                      {(h.grosir ? h.diskonManual : h.diskon) > 0 && <div className="text-[11px] text-slate-500 line-through tabular-nums">{fmtRp(h.grosir ? h.kotor - h.diskonPromo : h.kotor)}</div>}
                       <div className="text-[15px] font-bold text-slate-100 tabular-nums">{fmtRp(h.subtotal)}</div>
                     </div>
                   </div>
 
-                  {h.grosir && (
-                    <div className="mt-2.5 flex items-center gap-1 text-xs font-semibold text-emerald-400">
-                      <BadgePercent size={13} /> Harga grosir <span className="tabular-nums">{fmtRp(it.hargaGrosirAktif)}</span>
-                      <span className="tabular-nums">· − {fmtRp(h.diskonPromo)}</span>
-                    </div>
-                  )}
-                  {it.promo && (
+                  {it.promo && !h.grosir && (
                     <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
-                      <span className={`inline-flex items-center gap-1 font-semibold ${it.promoLepas || h.grosir ? "text-slate-500 line-through" : "text-emerald-400"}`}>
+                      <span className={`inline-flex items-center gap-1 font-semibold ${it.promoLepas ? "text-slate-500 line-through" : "text-emerald-400"}`}>
                         <BadgePercent size={13} /> Promo {labelDiskon(it.promo)}{it.promo.kategori ? ` · ${it.promo.kategori}` : ""}
-                        {!it.promoLepas && !h.grosir && h.diskonPromo > 0 && <span className="tabular-nums">· − {fmtRp(h.diskonPromo)}</span>}
+                        {!it.promoLepas && h.diskonPromo > 0 && <span className="tabular-nums">· − {fmtRp(h.diskonPromo)}</span>}
                       </span>
                       <button
                         type="button"
@@ -1447,10 +1467,6 @@ export default function LayarKasir({ session, versiData = 0, pilihMaster = null,
                       </button>
                     </div>
                   )}
-                  {h.grosir && it.promo && !it.promoLepas && (
-                    <div className="mt-1 text-[11px] text-slate-500">Promo diskon tidak dipakai: harga grosir lebih murah.</div>
-                  )}
-
                   {terbuka ? (
                     <div className="mt-2.5">
                       <InputDiskon
@@ -1484,10 +1500,19 @@ export default function LayarKasir({ session, versiData = 0, pilihMaster = null,
               <span className="text-emerald-400 tabular-nums">− {fmtRp(totalDiskonItem)}</span>
             </div>
           )}
+          {ringkas.promoTransaksi > 0 && (
+            <div className="flex items-center justify-between text-[13px] text-slate-400">
+              <span>
+                Promo: {promoGrosir?.rule?.nama || "Promo Grosir"}
+                {promoGrosir?.rule ? ` (${labelPromo(promoGrosir.rule)})` : ""}
+              </span>
+              <span className="text-emerald-400 tabular-nums">− {fmtRp(ringkas.promoTransaksi)}</span>
+            </div>
+          )}
           <div>
             <div className="flex items-center justify-between text-[13px] text-slate-400 mb-1.5">
               <span>Diskon transaksi</span>
-              {ringkas.diskonTransaksi > 0 && <span className="text-emerald-400 tabular-nums">− {fmtRp(ringkas.diskonTransaksi)}</span>}
+              {ringkas.diskonManual > 0 && <span className="text-emerald-400 tabular-nums">− {fmtRp(ringkas.diskonManual)}</span>}
             </div>
             <InputDiskon
               kecil

@@ -2,7 +2,7 @@ import { Fragment, memo, useEffect, useMemo, useState } from "react";
 import {
   Search, Plus, Minus, Pencil, Trash2, X, ShoppingCart,
   TrendingUp, Wallet, Download, CalendarRange, BarChart3, Receipt,
-  FileClock, Landmark, AlertTriangle, ChevronDown,
+  FileClock, Landmark, AlertTriangle, ChevronDown, Tag,
 } from "lucide-react";
 import { PageHeader, EmptyState, Field, SearchableSelect, inputClass, Badge, ModalShell, StatCard, InputTanggal, InputRupiah, BuktiBayarInput } from "../components/ui";
 import {
@@ -14,6 +14,12 @@ import { rencanaKurangiRak, simpanItemPesananGrosir } from "./Rak";
 import { hppGrosir, simpanHppManual, hapusHppManual } from "../lib/hppPenjualan";
 import { useDraftForm } from "../lib/draftForm";
 import { sinkronCatatanOngkirGrosir, ongkirPesanan } from "../lib/ongkirGrosir";
+import {
+  usePromoGrosir, hitungPromoGrosir, labelPromo, simpanPromoGrosir, muatPromoGrosir, promoBaru, potonganPromoPesanan,
+  muatMinQtyEcer, simpanMinQtyEcer, useMinQtyEcer,
+} from "../lib/promoGrosir";
+import { getSession } from "../lib/auth";
+import { isSuperadminLike } from "../lib/constants";
 import { unggahBuktiBanyak } from "./AlurKas";
 import BannerDraf from "../components/BannerDraf";
 
@@ -30,6 +36,7 @@ export default function Grosir({
         pelangganGrosir={pelangganGrosir}
         pembayaranGrosir={pembayaranGrosir}
         setModal={setModal}
+        showToast={showToast}
       />
     );
   if (sub === "laporan")
@@ -49,6 +56,7 @@ export default function Grosir({
       pelangganGrosir={pelangganGrosir}
       pembayaranGrosir={pembayaranGrosir}
       setModal={setModal}
+      showToast={showToast}
     />
   );
 }
@@ -260,7 +268,179 @@ export function PelangganList({ pelangganGrosir, pesananGrosir, pembayaranGrosir
   );
 }
 
-function SemuaPesanan({ pesananGrosir, pelangganGrosir, pembayaranGrosir, setModal }) {
+// =========================================================
+// PROMO GROSIR — editor aturan (hanya owner / superadmin). Aturan disimpan per PT, lihat lib/promoGrosir.js.
+// =========================================================
+function PromoGrosirEditor({ onClose, showToast }) {
+  const [daftar, setDaftar] = useState(null); // null = memuat
+  const [minEcer, setMinEcer] = useState(null); // null = memuat / gagal (tidak ikut disimpan)
+
+  useEffect(() => {
+    let batal = false;
+    muatMinQtyEcer()
+      .then((n) => !batal && setMinEcer(n))
+      .catch((e) => !batal && showToast?.(e?.message || "Gagal memuat batas harga grosir", "err"));
+    return () => {
+      batal = true;
+    };
+  }, [showToast]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let batal = false;
+    muatPromoGrosir()
+      .then((d) => !batal && setDaftar(d))
+      .catch((e) => {
+        if (!batal) {
+          setDaftar([]);
+          showToast?.(e?.message || "Gagal memuat promo", "err");
+        }
+      });
+    return () => {
+      batal = true;
+    };
+  }, [showToast]);
+
+  const ubah = (id, patch) => setDaftar((l) => l.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  const salah = (r) => {
+    if (!r.nama.trim()) return "Nama promo wajib diisi";
+    if (!(Number(r.min_belanja) > 0) && !(Number(r.min_qty) > 0)) return "Isi minimal belanja dan/atau minimal qty";
+    if (!(Number(r.nilai) > 0)) return "Besar potongan belum diisi";
+    if (r.jenis === "persen" && Number(r.nilai) > 100) return "Persen tidak boleh lebih dari 100";
+    if (r.mulai && r.selesai && r.mulai > r.selesai) return "Tanggal mulai setelah tanggal selesai";
+    return null;
+  };
+  const adaSalah = (daftar || []).some((r) => salah(r));
+
+  const simpan = async () => {
+    setSaving(true);
+    try {
+      await simpanPromoGrosir(daftar);
+      if (minEcer !== null) await simpanMinQtyEcer(minEcer);
+      showToast?.("Promo grosir disimpan");
+      onClose();
+    } catch (e) {
+      showToast?.(e?.message || "Gagal menyimpan promo", "err", 6000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell title="Promo Grosir" onClose={onClose} maxWidth="max-w-2xl">
+      <p className="text-[11px] text-slate-500 mb-3">
+        Potongan otomatis di Buat Pesanan. Semua syarat harus terpenuhi: minimal belanja (subtotal barang, tanpa ongkir) DAN minimal total qty.
+        Kalau beberapa promo terpenuhi sekaligus, hanya satu yang dipakai: yang potongannya paling besar. Pesanan yang sudah dibuat tidak berubah.
+      </p>
+      {minEcer !== null && (
+        <div className="rounded-lg border border-slate-700 p-3 mb-3">
+          <Field label="Pelanggan ecer dapat harga grosir mulai total (pcs)">
+            <input
+              type="number" min="0" step="1" value={minEcer}
+              onChange={(e) => setMinEcer(e.target.value === "" ? "" : Number(e.target.value))}
+              className={inputClass}
+            />
+          </Field>
+          <div className="text-[11px] text-slate-500 mt-1">Boleh campur barang. Isi 0 untuk mematikan.</div>
+        </div>
+      )}
+      {daftar === null ? (
+        <div className="text-xs text-slate-500 py-6 text-center">Memuat…</div>
+      ) : (
+        <div className="space-y-3 mb-3">
+          {daftar.length === 0 && <div className="text-xs text-slate-500 py-4 text-center">Belum ada promo grosir.</div>}
+          {daftar.map((r) => {
+            const err = salah(r);
+            return (
+              <div key={r.id} className={`rounded-lg border p-3 ${r.aktif ? "border-slate-700" : "border-slate-800 opacity-60"}`}>
+                <div className="flex items-center gap-2 mb-2">
+                  <input
+                    value={r.nama}
+                    onChange={(e) => ubah(r.id, { nama: e.target.value })}
+                    placeholder="Nama promo, mis. Promo 24 pcs"
+                    className={`${inputClass} flex-1`}
+                  />
+                  <label className="flex items-center gap-1.5 text-xs text-slate-400 shrink-0">
+                    <input type="checkbox" checked={r.aktif} onChange={(e) => ubah(r.id, { aktif: e.target.checked })} /> Aktif
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setDaftar((l) => l.filter((x) => x.id !== r.id))}
+                    className="p-1.5 text-slate-500 hover:text-red-400"
+                    title="Hapus promo"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 mb-2">
+                  <Field label="Minimal belanja (Rp)">
+                    <InputRupiah value={r.min_belanja} onChange={(v) => ubah(r.id, { min_belanja: v })} placeholder="mis. 1.000.000" />
+                  </Field>
+                  <Field label="Minimal total qty (pcs)">
+                    <InputRupiah value={r.min_qty} onChange={(v) => ubah(r.id, { min_qty: v })} placeholder="mis. 24" />
+                  </Field>
+                </div>
+                <div className="grid grid-cols-2 gap-2 mb-2">
+                  <Field label="Jenis potongan">
+                    <select value={r.jenis} onChange={(e) => ubah(r.id, { jenis: e.target.value, nilai: 0 })} className={inputClass}>
+                      <option value="persen">Persen (% dari subtotal barang)</option>
+                      <option value="nominal">Nominal (Rp per pesanan)</option>
+                    </select>
+                  </Field>
+                  <Field label={r.jenis === "persen" ? "Potongan (%)" : "Potongan (Rp)"}>
+                    {r.jenis === "persen" ? (
+                      <input
+                        type="number" min="0" max="100" step="any" value={r.nilai || ""}
+                        onChange={(e) => ubah(r.id, { nilai: e.target.value === "" ? 0 : Number(e.target.value) })}
+                        className={inputClass} placeholder="mis. 1"
+                      />
+                    ) : (
+                      <InputRupiah value={r.nilai} onChange={(v) => ubah(r.id, { nilai: v })} placeholder="mis. 10.000" />
+                    )}
+                  </Field>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Mulai (opsional)">
+                    <input type="date" value={r.mulai} onChange={(e) => ubah(r.id, { mulai: e.target.value })} className={inputClass} />
+                  </Field>
+                  <Field label="Selesai (opsional)">
+                    <input type="date" value={r.selesai} onChange={(e) => ubah(r.id, { selesai: e.target.value })} className={inputClass} />
+                  </Field>
+                </div>
+                {err && <div className="text-[11px] text-red-400 mt-1">{err}</div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={daftar === null || saving}
+          onClick={() => setDaftar((l) => [...(l || []), promoBaru()])}
+          className="flex items-center gap-1.5 text-xs font-medium px-3 py-2.5 rounded-lg border border-slate-800 text-slate-300 hover:border-amber-500/50 hover:text-amber-400 disabled:opacity-40"
+        >
+          <Plus size={14} /> Tambah Promo
+        </button>
+        <button
+          type="button"
+          disabled={daftar === null || saving || adaSalah}
+          onClick={simpan}
+          className="flex-1 py-2.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950"
+        >
+          {saving ? "Menyimpan…" : "Simpan Promo"}
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+function SemuaPesanan({ pesananGrosir, pelangganGrosir, pembayaranGrosir, setModal, showToast }) {
+  const [bukaPromo, setBukaPromo] = useState(false);
+  const bisaAturPromo = (() => {
+    const role = getSession()?.role;
+    return isSuperadminLike(role) || role === "owner";
+  })();
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [bulanFilter, setBulanFilter] = useState(""); // "YYYY-MM" atau "" = semua bulan
@@ -314,14 +494,25 @@ function SemuaPesanan({ pesananGrosir, pelangganGrosir, pembayaranGrosir, setMod
         title="Semua Pesanan"
         description="Riwayat pesanan grosir. Klik salah satu untuk lihat detail item."
         action={
-          <button
-            onClick={() => setModal({ type: "grosir-buat-pesanan" })}
-            className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold px-3 py-2 rounded-lg"
-          >
-            <Plus size={14} /> Buat Pesanan
-          </button>
+          <div className="flex items-center gap-2">
+            {bisaAturPromo && (
+              <button
+                onClick={() => setBukaPromo(true)}
+                className="flex items-center gap-1.5 border border-slate-700 text-slate-300 hover:border-amber-500/50 hover:text-amber-400 text-xs font-medium px-3 py-2 rounded-lg"
+              >
+                <Tag size={14} /> Promo Grosir
+              </button>
+            )}
+            <button
+              onClick={() => setModal({ type: "grosir-buat-pesanan" })}
+              className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold px-3 py-2 rounded-lg"
+            >
+              <Plus size={14} /> Buat Pesanan
+            </button>
+          </div>
         }
       />
+      {bukaPromo && <PromoGrosirEditor onClose={() => setBukaPromo(false)} showToast={showToast} />}
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 max-w-sm flex-1 min-w-[200px]">
@@ -1405,11 +1596,29 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
       .filter((r) => r.sumber_produk === "sku" && r.sku === skuKey && r._key !== kecualiKey)
       .reduce((a, r) => a + (Number(r.qty) || 0), 0);
 
-  const subtotalBarang = rows.reduce((a, r) => a + (Number(r.qty) || 0) * (Number(r.harga) || 0), 0);
+  // Pelanggan ecer + total qty mencapai batas -> barang dari Data Barang memakai harga grosir.
+  // `rows` tetap menyimpan harga ecer (supaya bisa kembali kalau qty turun); yang tampil & disimpan = rowsHarga.
+  // Harga yang diubah manual dan barang tanpa harga grosir tidak diganti.
+  const { minQty: minQtyEcer, siap: minEcerSiap } = useMinQtyEcer();
+  const qtyTotal = rows.reduce((a, r) => a + (Number(r.qty) || 0), 0);
+  const ecerBisaGrosir = kategoriHarga === "ecer" && minQtyEcer > 0;
+  const grosirEcerAktif = ecerBisaGrosir && qtyTotal >= minQtyEcer;
+  const rowsHarga = grosirEcerAktif
+    ? rows.map((r) => {
+        if (r.sumber_produk !== "sku" || !r.sku || r.hargaManual) return r;
+        const hg = hargaSkuUntuk(skuMaster.find((s) => s.sku === r.sku), "grosir");
+        return hg > 0 && hg < Number(r.harga) ? { ...r, harga: hg } : r;
+      })
+    : rows;
+  const subtotalBarang = rowsHarga.reduce((a, r) => a + (Number(r.qty) || 0) * (Number(r.harga) || 0), 0);
+  // Promo grosir otomatis (aturan diatur di Semua Pesanan > Promo Grosir): potongan dari subtotal barang.
+  const { rules: promoRules } = usePromoGrosir();
+  const promo = hitungPromoGrosir(promoRules, { subtotal: subtotalBarang, qty: qtyTotal, tanggal });
+  const potonganPromo = promo?.potongan || 0;
   const ongkirNum = Number(ongkir) || 0;
   const ongkirDitagihkan = ongkirNum > 0 && ongkirTagih === "tagih";
-  // Total tagihan = barang + ongkir kalau ditagihkan ke pelanggan.
-  const total = subtotalBarang + (ongkirDitagihkan ? ongkirNum : 0);
+  // Total tagihan = barang - potongan promo + ongkir kalau ditagihkan ke pelanggan.
+  const total = subtotalBarang - potonganPromo + (ongkirDitagihkan ? ongkirNum : 0);
 
   const rowError = (r) => {
     if (r.sumber_produk === "sku") {
@@ -1426,7 +1635,7 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
     return null;
   };
 
-  const errors = rows.map(rowError);
+  const errors = rowsHarga.map(rowError);
   const butuhBukti = caraSimpan === "bayar" && metodeBayar === "Transfer";
   const bayarSiapDicatat = caraSimpan !== "bayar" || (rekening && kategoriGrosirObj && !(butuhBukti && fotoBukti.length === 0));
   const canSubmit =
@@ -1435,7 +1644,8 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
     rows.length > 0 &&
     errors.every((e) => !e) &&
     bayarSiapDicatat &&
-    !saving;
+    !saving &&
+    (kategoriHarga !== "ecer" || minEcerSiap);
 
   const resetForm = () => {
     setTanggal(new Date().toISOString().slice(0, 10));
@@ -1523,6 +1733,9 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
           // Kolom ongkir hanya dikirim kalau ada ongkirnya, jadi pesanan tanpa ongkir
           // tetap bisa disimpan walau migrasi_ongkir_grosir.sql belum dijalankan.
           ...(ongkirNum > 0 ? { ongkir_jumlah: ongkirNum, ongkir_ditagihkan: ongkirDitagihkan } : {}),
+          // Kolom promo hanya dikirim kalau ada potongannya (butuh migrasi_promo_grosir.sql), jadi pesanan
+          // tanpa promo tetap bisa disimpan walau migrasinya belum dijalankan.
+          ...(potonganPromo > 0 ? { potongan_promo: potonganPromo, promo_nama: promo.rule.nama || "Promo Grosir" } : {}),
         }),
       });
 
@@ -1573,7 +1786,7 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
       // stok/rak dikelompokkan per SKU lalu dijalankan paralel.
       await simpanItemPesananGrosir({
         pesananId: pesanan.id,
-        rows,
+        rows: rowsHarga,
         skuMaster,
         penempatan,
         catatanStok: `Pesanan grosir ${nomorPesanan}`,
@@ -1735,7 +1948,7 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
         <EmptyState label="Belum ada item. Tambahkan dari Data Barang atau input manual." />
       ) : (
         <div className="space-y-2 mb-3">
-          {rows.map((r, i) => (
+          {rowsHarga.map((r, i) => (
             <ItemRow
               key={r._key}
               row={r}
@@ -1858,7 +2071,7 @@ export function BuatPesanan({ pelangganGrosir, produkManualGrosir, skuMaster, pe
             setOngkirTagih={setOngkirTagih}
           />
 
-          <RingkasanTotalPesanan subtotalBarang={subtotalBarang} ongkirNum={ongkirNum} ongkirDitagihkan={ongkirDitagihkan} total={total} />
+          <RingkasanTotalPesanan subtotalBarang={subtotalBarang} ongkirNum={ongkirNum} ongkirDitagihkan={ongkirDitagihkan} total={total} promo={promo} />
 
           <div className="flex gap-2">
             <button
@@ -1923,19 +2136,36 @@ function BlokOngkir({ ongkir, setOngkir, ongkirTagih, setOngkirTagih }) {
 }
 
 // Ringkasan total: barang, ongkir (kalau ditagihkan), lalu total tagihan.
-function RingkasanTotalPesanan({ subtotalBarang, ongkirNum, ongkirDitagihkan, total }) {
+function RingkasanTotalPesanan({ subtotalBarang, ongkirNum, ongkirDitagihkan, total, promo, promoHilang }) {
+  const potongan = promo?.potongan || 0;
+  const rincian = ongkirDitagihkan || potongan > 0;
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-lg px-4 py-3 mb-4">
-      {ongkirDitagihkan && (
+      {rincian && (
         <div className="mb-2 pb-2 border-b border-slate-800 space-y-1 text-xs text-slate-400">
           <div className="flex items-center justify-between">
             <span>Subtotal barang</span>
             <span className="text-slate-300">{fmtRp(subtotalBarang)}</span>
           </div>
-          <div className="flex items-center justify-between">
-            <span>Ongkir</span>
-            <span className="text-slate-300">{fmtRp(ongkirNum)}</span>
-          </div>
+          {potongan > 0 && (
+            <div className="flex items-center justify-between text-emerald-400">
+              <span>
+                Promo: {promo.rule.nama || "Promo Grosir"} ({labelPromo(promo.rule)})
+              </span>
+              <span>− {fmtRp(potongan)}</span>
+            </div>
+          )}
+          {ongkirDitagihkan && (
+            <div className="flex items-center justify-between">
+              <span>Ongkir</span>
+              <span className="text-slate-300">{fmtRp(ongkirNum)}</span>
+            </div>
+          )}
+        </div>
+      )}
+      {promoHilang && (
+        <div className="mb-2 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-md px-2.5 py-1.5">
+          Pesanan ini sebelumnya dapat promo, tapi dengan isi sekarang promo itu tidak berlaku lagi (syarat belum terpenuhi atau promo sudah dinonaktifkan), jadi potongannya dilepas dari total.
         </div>
       )}
       <div className="flex items-center justify-between">
@@ -2206,10 +2436,18 @@ export function EditPesananForm({
       .reduce((a, r) => a + (Number(r.qty) || 0), 0);
 
   const subtotalBarang = rows.reduce((a, r) => a + (Number(r.qty) || 0) * (Number(r.harga) || 0), 0);
+  const qtyTotal = rows.reduce((a, r) => a + (Number(r.qty) || 0), 0);
+  // Promo hanya dihitung ulang untuk pesanan yang SUDAH punya promo (edit tidak menambah promo baru ke pesanan
+  // lama). Dievaluasi dengan tanggal pesanan aslinya. Kalau syaratnya tidak terpenuhi lagi, potongan dilepas.
+  const promoLama = potonganPromoPesanan(pesanan) > 0;
+  const { rules: promoRules, siap: promoSiap } = usePromoGrosir();
+  const promo = promoLama ? hitungPromoGrosir(promoRules, { subtotal: subtotalBarang, qty: qtyTotal, tanggal: pesanan.tanggal }) : null;
+  const promoHilang = promoLama && promoSiap && !promo;
+  const potonganPromo = promo?.potongan || 0;
   const ongkirNum = Number(ongkir) || 0;
   const ongkirDitagihkan = ongkirNum > 0 && ongkirTagih === "tagih";
-  // Total tagihan = barang + ongkir kalau ditagihkan ke pelanggan.
-  const total = subtotalBarang + (ongkirDitagihkan ? ongkirNum : 0);
+  // Total tagihan = barang - potongan promo + ongkir kalau ditagihkan ke pelanggan.
+  const total = subtotalBarang - potonganPromo + (ongkirDitagihkan ? ongkirNum : 0);
 
   const rowError = (r) => {
     if (r.sumber_produk === "sku") {
@@ -2227,7 +2465,7 @@ export function EditPesananForm({
   };
 
   const errors = rows.map(rowError);
-  const canSubmit = rows.length > 0 && errors.every((e) => !e) && !saving;
+  const canSubmit = rows.length > 0 && errors.every((e) => !e) && !saving && (!promoLama || promoSiap);
 
   const toko = tokoGrosir.find((t) => t.id === tokoId);
 
@@ -2237,6 +2475,8 @@ export function EditPesananForm({
       namaToko: toko ? toko.nama_toko : null,
       catatan: catatan.trim() || null,
       total,
+      potonganPromo,
+      promoNama: promo ? promo.rule.nama || "Promo Grosir" : null,
       ongkir: ongkirNum,
       ongkirDitagihkan,
       items: rows.map((r) => ({
@@ -2319,7 +2559,7 @@ export function EditPesananForm({
         setOngkirTagih={setOngkirTagih}
       />
 
-      <RingkasanTotalPesanan subtotalBarang={subtotalBarang} ongkirNum={ongkirNum} ongkirDitagihkan={ongkirDitagihkan} total={total} />
+      <RingkasanTotalPesanan subtotalBarang={subtotalBarang} ongkirNum={ongkirNum} ongkirDitagihkan={ongkirDitagihkan} total={total} promo={promo} promoHilang={promoHilang} />
 
       <div className="flex gap-2">
         <button

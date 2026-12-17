@@ -48,9 +48,13 @@ function susunBlok({ pesanan: p, pelanggan, detailItems, totalDibayar, sisaHutan
   // Ongkir yang DITAGIHKAN ke pelanggan tampil sebagai baris terpisah (tidak tercampur ke
   // harga barang). Ongkir yang ditanggung toko tidak ditampilkan karena tidak ditagihkan.
   const ongkirTagih = p.ongkir_ditagihkan === true ? Number(p.ongkir_jumlah) || 0 : 0;
-  if (ongkirTagih > 0) {
-    blok.push({ t: "baris", kiri: "Subtotal Barang", kanan: fmtRp((Number(p.total) || 0) - ongkirTagih) });
-    blok.push({ t: "baris", kiri: "Ongkir", kanan: fmtRp(ongkirTagih) });
+  const potonganPromo = Number(p.potongan_promo) > 0 ? Number(p.potongan_promo) : 0;
+  if (ongkirTagih > 0 || potonganPromo > 0) {
+    blok.push({ t: "baris", kiri: "Subtotal Barang", kanan: fmtRp((Number(p.total) || 0) + potonganPromo - ongkirTagih) });
+    if (potonganPromo > 0) {
+      blok.push({ t: "baris", kiri: `Potongan${p.promo_nama ? ` (${p.promo_nama})` : " Promo"}`, kanan: `- ${fmtRp(potonganPromo)}` });
+    }
+    if (ongkirTagih > 0) blok.push({ t: "baris", kiri: "Ongkir", kanan: fmtRp(ongkirTagih) });
   }
   blok.push({ t: "baris", kiri: "TOTAL", kanan: fmtRp(p.total), tebal: true });
   blok.push({ t: "garis" });

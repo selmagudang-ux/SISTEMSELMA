@@ -224,20 +224,34 @@ function NotaIsi({ pesanan: p, pelanggan, detailItems, totalDibayar, sisaHutang,
 
       <table className="w-full border-collapse">
         <tbody>
-          {/* Ongkir yang ditagihkan tampil terpisah dari harga barang. Ongkir yang
-              ditanggung toko tidak ditampilkan karena tidak ditagihkan ke pelanggan. */}
-          {p.ongkir_ditagihkan === true && Number(p.ongkir_jumlah) > 0 && (
-            <>
-              <tr>
-                <td className="p-0">Subtotal Barang</td>
-                <td className="p-0 text-right">{fmtRp((Number(p.total) || 0) - Number(p.ongkir_jumlah))}</td>
-              </tr>
-              <tr>
-                <td className="p-0">Ongkir</td>
-                <td className="p-0 text-right">{fmtRp(Number(p.ongkir_jumlah))}</td>
-              </tr>
-            </>
-          )}
+          {/* Potongan promo grosir & ongkir yang ditagihkan tampil terpisah dari harga barang. Subtotal Barang =
+              total + potongan promo - ongkir ditagihkan (total di database sudah bersih setelah potongan).
+              Ongkir yang ditanggung toko tidak ditampilkan karena tidak ditagihkan ke pelanggan. */}
+          {(() => {
+            const potongan = Number(p.potongan_promo) > 0 ? Number(p.potongan_promo) : 0;
+            const ongkirTagih = p.ongkir_ditagihkan === true && Number(p.ongkir_jumlah) > 0 ? Number(p.ongkir_jumlah) : 0;
+            if (potongan <= 0 && ongkirTagih <= 0) return null;
+            return (
+              <>
+                <tr>
+                  <td className="p-0">Subtotal Barang</td>
+                  <td className="p-0 text-right">{fmtRp((Number(p.total) || 0) + potongan - ongkirTagih)}</td>
+                </tr>
+                {potongan > 0 && (
+                  <tr>
+                    <td className="p-0">Potongan{p.promo_nama ? ` (${p.promo_nama})` : " Promo"}</td>
+                    <td className="p-0 text-right">- {fmtRp(potongan)}</td>
+                  </tr>
+                )}
+                {ongkirTagih > 0 && (
+                  <tr>
+                    <td className="p-0">Ongkir</td>
+                    <td className="p-0 text-right">{fmtRp(ongkirTagih)}</td>
+                  </tr>
+                )}
+              </>
+            );
+          })()}
           <tr>
             <td className="p-0 font-bold">TOTAL</td>
             <td className="p-0 text-right font-bold">{fmtRp(p.total)}</td>

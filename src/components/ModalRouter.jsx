@@ -2797,6 +2797,14 @@ export default function ModalRouter({
                 catatan: data.catatan,
                 total: data.total,
                 status_bayar: statusBaru,
+                // Promo grosir: kolom ikut dikirim hanya kalau pesanan ini punya / pernah punya promo
+                // (butuh migrasi_promo_grosir.sql), jadi edit pesanan biasa tidak terpengaruh.
+                ...(Number(data.potonganPromo) > 0 || Number(p.potongan_promo) > 0
+                  ? {
+                      potongan_promo: Number(data.potonganPromo) > 0 ? Number(data.potonganPromo) : 0,
+                      promo_nama: Number(data.potonganPromo) > 0 ? data.promoNama || "Promo Grosir" : null,
+                    }
+                  : {}),
                 ...(ongkirBaru > 0 || adaOngkirSebelumnya
                   ? {
                       ongkir_jumlah: ongkirBaru > 0 ? ongkirBaru : null,

@@ -53,15 +53,21 @@ export function hitungItem(it) {
 }
 
 // Seluruh keranjang + diskon level transaksi: { tipe, nilai }
-export function hitungKeranjang(items, diskonTrx) {
+// promoTransaksi (Rp, opsional) = Promo Grosir otomatis (lib/promoGrosir.js) yang dihitung di layar kasir dari
+// subtotal & qty keranjang. Ditumpuk di atas diskon manual dan tidak pernah membuat total negatif.
+// `diskonTransaksi` yang dikembalikan = manual + promo (itulah yang dikirim ke database & dicetak di struk);
+// `diskonManual` dan `promoTransaksi` dikembalikan terpisah untuk tampilan di layar.
+export function hitungKeranjang(items, diskonTrx, promoTransaksi = 0) {
   let jumlahQty = 0;
   let subtotal = 0; // setelah diskon item, sebelum diskon transaksi
   for (const it of items || []) {
     jumlahQty += Number(it.qty) || 0;
     subtotal += hitungItem(it).subtotal;
   }
-  const diskonTransaksi = hitungDiskon(subtotal, diskonTrx?.tipe, diskonTrx?.nilai);
-  return { jumlahQty, subtotal, diskonTransaksi, total: subtotal - diskonTransaksi };
+  const diskonManual = hitungDiskon(subtotal, diskonTrx?.tipe, diskonTrx?.nilai);
+  const promo = Math.max(0, Math.min(Math.round(Number(promoTransaksi) || 0), subtotal - diskonManual));
+  const diskonTransaksi = diskonManual + promo;
+  return { jumlahQty, subtotal, diskonTransaksi, diskonManual, promoTransaksi: promo, total: subtotal - diskonTransaksi };
 }
 
 // Mencari SKU: semua kata yang diketik harus ada di salah satu kolom.
