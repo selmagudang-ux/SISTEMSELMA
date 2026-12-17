@@ -3,7 +3,7 @@ import LacakPesanan from "../components/LacakPesanan";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList, ChevronLeft, ChevronRight } from "lucide-react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
-import { siapkanPromo, promoTampil, infoGrosir, hargaBarang, hitungKeranjang, barangKenaPromo, labelPromo, teksKuota } from "../lib/promoWeb";
+import { siapkanPromo, promoTampil, infoGrosir, hargaBarang, hitungKeranjang, barangKenaPromo, labelPromo, teksKuota, hariIniWib } from "../lib/promoWeb";
 
 // WEB JUALAN PUBLIK per PT — dibuka lewat /toko/<kode PT>, mis. /toko/ops atau /toko/alv.
 // Berdiri sendiri (tanpa login SELMA). Barang diambil langsung dari Master Barang PT itu:
@@ -391,7 +391,14 @@ export default function Toko() {
   const total = keranjang.total;
   const rincianBaris = new Map(keranjang.baris.map((b) => [b.sku, b])); // sku -> hasil hitung (bagian harga bila kuota promo tidak cukup)
   const grosir = keranjang.grosirAktif;
-  const harga = (p) => hargaBarang(p, totalPcs, promoSiap).harga;
+  // Harga tiap produk dihitung sekali setiap jumlah keranjang / promo berubah, bukan di setiap kartu setiap kali layar digambar ulang
+  // (itu yang membuat klik produk terasa lambat saat produknya banyak).
+  const hargaInfo = useMemo(() => {
+    const hari = hariIniWib();
+    return new Map(produk.map((p) => [p.sku, hargaBarang(p, totalPcs, promoSiap, hari)]));
+  }, [produk, totalPcs, promoSiap]);
+  const infoHarga = (p) => hargaInfo.get(p.sku) || hargaBarang(p, totalPcs, promoSiap);
+  const harga = (p) => infoHarga(p).harga;
   const hargaCoret = (p) => { const h = harga(p); return h < p.ecer ? p.ecer : null; };
   const ubah = (p, n) => {
     const baru = { ...qty, [p.sku]: Math.min(p.stok, Math.max(0, n)) };
@@ -438,7 +445,7 @@ export default function Toko() {
     const termurah = Math.min(...g.isi.map(harga));
     const dipilih = g.isi.reduce((n, p) => n + jml(p), 0);
     const habis = g.isi.every((p) => p.stok <= 0);
-    const promoKuota = g.isi.map((p) => hargaBarang(p, totalPcs, promoSiap)).filter((h) => h.promo && h.promo.kuota > 0).sort((a, b) => a.harga - b.harga)[0];
+    const promoKuota = g.isi.map(infoHarga).filter((h) => h.promo && h.promo.kuota > 0).sort((a, b) => a.harga - b.harga)[0];
     return (
       <button key={g.key} onClick={() => { setBuka(g.key); setFotoSku(null); }} className={`text-left ${kelas}`}>
         <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
@@ -481,7 +488,7 @@ export default function Toko() {
   const barisJumlah = (p, label) => {
     const b = rincianBaris.get(p.sku);
     const pecah = !!b && b.bagian.length > 1; // kuota promo tidak cukup untuk semua pcs: sebagian harga promo, sisanya harga normal
-    const hp = hargaBarang(p, totalPcs, promoSiap);
+    const hp = infoHarga(p);
     const promoKuota = !pecah && hp.promo && hp.promo.kuota > 0 ? hp.promo : null;
     return (
     <div key={p.sku} className="flex items-center gap-3 border-b border-stone-100 py-2.5">

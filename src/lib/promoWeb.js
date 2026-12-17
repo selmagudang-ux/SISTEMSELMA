@@ -46,8 +46,11 @@ const daftarTeks = (v) => (Array.isArray(v) ? v.map(teks).filter(Boolean) : []);
 const kunci = (s) => teks(s).toLowerCase();
 
 // Hari ini menurut WIB, format YYYY-MM-DD.
+// Pemformat dibuat sekali saja: membuat pemformat baru di tiap panggilan itu lambat, dan fungsi ini dipanggil
+// ribuan kali saat etalase menggambar daftar produk.
+const FORMAT_WIB = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" });
 export function hariIniWib(d = new Date()) {
-  return d.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+  return FORMAT_WIB.format(d);
 }
 
 // Rapikan satu promo dari database / form. Promo tanpa judul dibuang (null).
