@@ -10,7 +10,8 @@
 //     minPcs,     // hanya "grosir": minimal total pcs (boleh campur barang)
 //     cakupan,    // "semua" | "kategori" | "sku"  (tidak dipakai "info")
 //     kategori,   // daftar KODE kategori seperti di sku_master.kategori (bila cakupan = "kategori")
-//     sku })      // daftar SKU (bila cakupan = "sku"; wajib untuk "khusus")
+//     sku,        // daftar SKU (bila cakupan = "sku"; wajib untuk "khusus")
+//     pajang })   // true = produk yang kena promo ini dipajang sebagai blok sendiri di Beranda web (tidak untuk "info")
 //
 // Aturan harga (tidak ditumpuk): untuk tiap barang, harga = yang PALING MURAH di antara
 //   - harga ecer,
@@ -62,13 +63,14 @@ export function rapikanPromo(p) {
     cakupan,
     kategori: daftarTeks(p.kategori),
     sku: daftarTeks(p.sku),
+    pajang: jenis !== "info" && p.pajang === true,
   };
 }
 
 // Promo grosir bawaan: dipakai kalau admin belum pernah membuat promo grosir sama sekali,
 // supaya aturan "24 pcs jadi harga grosir" tetap jalan seperti sebelum ada promo diskon.
 export function promoGrosirBawaan() {
-  return { id: "grosir-bawaan", judul: "Harga grosir", isi: "", gambar: "", mulai: "", selesai: "", jenis: "grosir", aktif: true, nilai: 0, minPcs: MIN_GROSIR_DEFAULT, cakupan: "semua", kategori: [], sku: [], bawaan: true };
+  return { id: "grosir-bawaan", judul: "Harga grosir", isi: "", gambar: "", mulai: "", selesai: "", jenis: "grosir", aktif: true, nilai: 0, minPcs: MIN_GROSIR_DEFAULT, cakupan: "semua", kategori: [], sku: [], pajang: false, bawaan: true };
 }
 
 // Daftar promo siap pakai: sudah dirapikan + promo grosir bawaan bila belum ada.
@@ -105,6 +107,23 @@ export function promoTampil(promo, hari = hariIniWib()) {
 export function infoGrosir(promo, hari = hariIniWib()) {
   const g = (promo || []).filter((p) => p.jenis === "grosir" && promoBerlaku(p, hari)).sort((a, b) => a.minPcs - b.minPcs);
   return g[0] || null;
+}
+
+// Apakah barang ini benar-benar dapat harga lebih murah dari ecer berkat promo `p` (dipakai untuk blok promo di Beranda).
+// Promo grosir dinilai pada jumlah minimalnya. item: { sku, kodeKategori, ecer, grosir }
+export function barangKenaPromo(p, item, hari = hariIniWib()) {
+  if (!p || p.jenis === "info") return false;
+  return hargaBarang(item, Math.max(1, p.minPcs), [p], hari).asal !== "ecer";
+}
+
+// Teks pendek label promo untuk lencana di kartu blok Beranda: "50%", "-Rp 5.000", "Rp 45.000", "Grosir 24+".
+export function labelPromo(p) {
+  const rp = (n) => "Rp " + Math.round(angka(n)).toLocaleString("id-ID");
+  if (p.jenis === "persen") return `${angka(p.nilai)}%`;
+  if (p.jenis === "nominal") return `-${rp(p.nilai)}`;
+  if (p.jenis === "khusus") return rp(p.nilai);
+  if (p.jenis === "grosir") return `Grosir ${p.minPcs}+`;
+  return "";
 }
 
 // Harga satu barang untuk total keranjang `totalPcs`. item: { sku, kodeKategori, ecer, grosir }

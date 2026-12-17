@@ -34,7 +34,7 @@ async function ambilKatalog(ent) {
 }
 
 // Bentuk promo untuk form (teks untuk kolom angka) dan dari form ke bentuk simpanan.
-const promoKosong = () => ({ id: idBaru(), judul: "", isi: "", gambar: "", mulai: "", selesai: "", jenis: "info", aktif: true, nilai: "", minPcs: String(MIN_GROSIR_DEFAULT), cakupan: "semua", kategori: [], sku: [] });
+const promoKosong = () => ({ id: idBaru(), judul: "", isi: "", gambar: "", mulai: "", selesai: "", jenis: "info", aktif: true, nilai: "", minPcs: String(MIN_GROSIR_DEFAULT), cakupan: "semua", kategori: [], sku: [], pajang: false });
 const promoDariDb = (p) => ({
   ...promoKosong(),
   id: p.id || idBaru(), judul: p.judul || "", isi: p.isi || "", gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "",
@@ -42,11 +42,12 @@ const promoDariDb = (p) => ({
   nilai: p.nilai ? String(p.nilai) : "", minPcs: String(p.minPcs || MIN_GROSIR_DEFAULT),
   cakupan: ["kategori", "sku"].includes(p.cakupan) ? p.cakupan : "semua",
   kategori: Array.isArray(p.kategori) ? p.kategori.map(String) : [], sku: Array.isArray(p.sku) ? p.sku.map(String) : [],
+  pajang: p.pajang === true,
 });
 const angkaForm = (v) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 const rp = (n) => "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
 function promoUntukDb(p) {
-  const dasar = { id: p.id, judul: p.judul.trim(), isi: p.isi.trim(), gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "", jenis: p.jenis, aktif: p.aktif !== false };
+  const dasar = { id: p.id, judul: p.judul.trim(), isi: p.isi.trim(), gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "", jenis: p.jenis, aktif: p.aktif !== false, pajang: p.jenis !== "info" && p.pajang === true };
   if (p.jenis === "grosir") return { ...dasar, minPcs: Math.max(1, Math.floor(angkaForm(p.minPcs)) || MIN_GROSIR_DEFAULT) };
   if (!["persen", "nominal", "khusus"].includes(p.jenis)) return dasar;
   const cakupan = p.jenis === "khusus" ? "sku" : p.cakupan;
@@ -325,6 +326,13 @@ export default function PengaturanTampilanWeb({ showToast }) {
             )}
             {(p.jenis === "khusus" || (["persen", "nominal"].includes(p.jenis) && p.cakupan === "sku")) && (
               <PilihSku judul="SKU yang kena promo" petunjuk={p.jenis === "khusus" ? "Harga khusus berlaku untuk SKU yang dipilih saja." : ""} nilai={p.sku} setNilai={(v) => ubahPromo(p.id, { sku: v })} katalog={katalog} maks={MAKS_SKU_PROMO} />
+            )}
+
+            {p.jenis !== "info" && (
+              <label className="flex items-start gap-2">
+                <input type="checkbox" checked={p.pajang} onChange={(e) => ubahPromo(p.id, { pajang: e.target.checked })} className="accent-amber-500 mt-1" />
+                <span>Pajang produk promo ini di Beranda web<span className="block text-xs">Barang yang kena promo tampil sebagai blok sendiri (maks. 12 kartu) selama promo berlaku. Kalau dimatikan, promo tetap berlaku tetapi hanya tampil di halaman Promo.</span></span>
+              </label>
             )}
 
             <div className="grid grid-cols-2 gap-2">

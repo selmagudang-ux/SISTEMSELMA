@@ -3,7 +3,7 @@ import LacakPesanan from "../components/LacakPesanan";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList, ChevronLeft, ChevronRight } from "lucide-react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
-import { siapkanPromo, promoTampil, infoGrosir, hargaBarang, hitungKeranjang } from "../lib/promoWeb";
+import { siapkanPromo, promoTampil, infoGrosir, hargaBarang, hitungKeranjang, barangKenaPromo, labelPromo } from "../lib/promoWeb";
 
 // WEB JUALAN PUBLIK per PT — dibuka lewat /toko/<kode PT>, mis. /toko/ops atau /toko/alv.
 // Berdiri sendiri (tanpa login SELMA). Barang diambil langsung dari Master Barang PT itu:
@@ -345,6 +345,19 @@ export default function Toko() {
   const promoSiap = useMemo(() => siapkanPromo(hiasan.promo), [hiasan.promo]);
   const promoAktif = useMemo(() => promoTampil(promoSiap), [promoSiap]); // yang tampil di halaman Promo
   const grosirInfo = useMemo(() => infoGrosir(promoSiap), [promoSiap]); // promo grosir yang sedang berlaku (atau null)
+  // Blok promo di Beranda: promo berlaku yang diberi tanda "Pajang", beserta barang berstok yang benar-benar kena promonya.
+  // Promo SKU tertentu mengikuti urutan pilihan admin; selain itu yang terlaris dulu.
+  const promoPajang = useMemo(() => {
+    const peringkat = new Map(laris.map((s, i) => [s, i]));
+    return promoAktif.filter((p) => p.pajang).map((p) => {
+      const urut = (g) => {
+        const ranks = g.isi.map((x) => (p.cakupan === "sku" ? p.sku.findIndex((s) => s.toLowerCase() === x.sku.toLowerCase()) : peringkat.get(x.sku) ?? 1e9)).filter((r) => r >= 0);
+        return ranks.length ? Math.min(...ranks) : 1e9;
+      };
+      const isi = grupReady.filter((g) => g.isi.some((x) => x.stok > 0 && barangKenaPromo(p, x))).sort((a, b) => urut(a) - urut(b)).slice(0, 12);
+      return { p, isi };
+    }).filter((x) => x.isi.length > 0);
+  }, [promoAktif, grupReady, laris]);
 
   // Jumlah tersimpan dibatasi stok terbaru.
   const jml = (p) => Math.min(p.stok, qty[p.sku] || 0);
@@ -502,6 +515,16 @@ export default function Toko() {
                 <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[color:var(--toko,#004aad)] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
               </section>
             )}
+            {promoPajang.map(({ p, isi }) => (
+              <section key={p.id}>
+                <div className="flex items-baseline justify-between mb-2 gap-2">
+                  <h2 className="font-bold text-lg">{p.judul} <span className="align-middle ml-1 rounded-full bg-red-500 text-white text-xs font-bold px-2 py-0.5">{labelPromo(p)}</span></h2>
+                  <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold shrink-0">Lihat semua</button>
+                </div>
+                {p.selesai && <p className="text-xs text-stone-500 -mt-1 mb-2">Berlaku sampai {tglPanjang(p.selesai)}</p>}
+                <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0"))}</div>
+              </section>
+            ))}
             {[["Produk Spesial", grupSpesial], ["Produk Terbaru", grupBaru], ["Produk Terlaris", grupLaris]].map(([judul, isi]) => isi.length > 0 && (
               <section key={judul}>
                 <div className="flex items-baseline justify-between mb-2">
