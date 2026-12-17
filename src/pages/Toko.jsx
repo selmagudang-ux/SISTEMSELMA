@@ -3,16 +3,17 @@ import LacakPesanan from "../components/LacakPesanan";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList, ChevronLeft, ChevronRight } from "lucide-react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
+import { siapkanPromo, promoTampil, infoGrosir, hargaBarang, hitungKeranjang } from "../lib/promoWeb";
 
 // WEB JUALAN PUBLIK per PT — dibuka lewat /toko/<kode PT>, mis. /toko/ops atau /toko/alv.
 // Berdiri sendiri (tanpa login SELMA). Barang diambil langsung dari Master Barang PT itu:
 //   - SKU aktif di PT tersebut; yang stoknya 0 tampil "Stok habis" dan tidak bisa dipesan
 //   - foto = foto barang terbaru per SKU (items.foto_url)
-//   - harga ecer; kalau total belanja >= JUMLAH_GROSIR pcs (boleh campur barang), SEMUA barang
-//     memakai harga grosir.
+//   - harga ecer; promo dari admin (Tampilan Web > Promo: grosir, diskon persen, diskon nominal, harga khusus)
+//     menurunkan harga sesuai aturan di lib/promoWeb.js. Tanpa promo grosir buatan admin, bawaannya tetap
+//     beli 24 pcs (boleh campur barang) memakai harga grosir.
 // Pesanan dikirim ke WhatsApp PT (nomor dari Kelola Perusahaan > telepon), tanpa disimpan di server.
 // Data yang dibaca: sku_master, sku_stok, items (hanya sku/foto_url), master_data — semuanya GET dengan anon key.
-const JUMLAH_GROSIR = 24;
 
 // Warna tema toko (diatur admin di Tampilan Web). Dipakai lewat variabel CSS --toko dan --toko2 (versi lebih terang).
 const WARNA_BAWAAN = "#004aad";
@@ -280,7 +281,7 @@ export default function Toko() {
             const sub = lbl("subkategori", s.subkategori);
             const judul = namaKhusus || tanpaDobel([katLabel, sub, s.model]).join(" ") || nama;
             const key = namaKhusus ? `n|${namaKhusus}` : s.subkategori || s.model ? [s.kategori, s.subkategori, s.model].join("|") : s.sku;
-            return { sku: s.sku, key, judul, varian, nama, kategori: katLabel, ecer: Number(s.ecer) || 0, grosir: Number(s.grosir) || 0, stok, foto: fotoPer.get(s.sku) || null, tgl: tglPer.get(s.sku) || "", nonaktif: !!s.nonaktif };
+            return { sku: s.sku, key, judul, varian, nama, kategori: katLabel, kodeKategori: s.kategori, ecer: Number(s.ecer) || 0, grosir: Number(s.grosir) || 0, stok, foto: fotoPer.get(s.sku) || null, tgl: tglPer.get(s.sku) || "", nonaktif: !!s.nonaktif };
           })
           .filter((p) => !p.nonaktif && p.ecer > 0);
         if (batal) return;
@@ -341,18 +342,20 @@ export default function Toko() {
   // Mencari atau memilih kategori selalu membawa ke daftar Produk; selain itu mengikuti menu yang dipilih.
   const hal = cari.trim() !== "" || kategori !== "" ? "produk" : halaman;
   const lihatProduk = hal === "produk";
-  const promoAktif = useMemo(() => {
-    const hari = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }); // YYYY-MM-DD menurut WIB
-    return hiasan.promo.filter((p) => (!p.mulai || p.mulai <= hari) && (!p.selesai || p.selesai >= hari));
-  }, [hiasan.promo]);
+  const promoSiap = useMemo(() => siapkanPromo(hiasan.promo), [hiasan.promo]);
+  const promoAktif = useMemo(() => promoTampil(promoSiap), [promoSiap]); // yang tampil di halaman Promo
+  const grosirInfo = useMemo(() => infoGrosir(promoSiap), [promoSiap]); // promo grosir yang sedang berlaku (atau null)
 
   // Jumlah tersimpan dibatasi stok terbaru.
   const jml = (p) => Math.min(p.stok, qty[p.sku] || 0);
   const baris = produk.filter((p) => jml(p) > 0);
   const totalPcs = baris.reduce((n, p) => n + jml(p), 0);
-  const grosir = totalPcs >= JUMLAH_GROSIR;
-  const harga = (p) => (grosir && p.grosir > 0 ? p.grosir : p.ecer);
-  const total = baris.reduce((n, p) => n + harga(p) * jml(p), 0);
+  // Harga per barang mengikuti promo yang berlaku dan total pcs keranjang (aturan sama dengan buat_pesanan_web di database).
+  const keranjang = hitungKeranjang(baris.map((p) => ({ ...p, jml: jml(p) })), promoSiap);
+  const total = keranjang.total;
+  const grosir = keranjang.grosirAktif;
+  const harga = (p) => hargaBarang(p, totalPcs, promoSiap).harga;
+  const hargaCoret = (p) => { const h = harga(p); return h < p.ecer ? p.ecer : null; };
   const ubah = (p, n) => {
     const baru = { ...qty, [p.sku]: Math.min(p.stok, Math.max(0, n)) };
     setQty(baru);
@@ -375,7 +378,7 @@ export default function Toko() {
   const pesan = [
     "Halo, saya mau pesan:",
     ...baris.map((p) => `- ${p.judul} ${p.varian} (${p.sku}) x ${jml(p)} = ${fmtRp(harga(p) * jml(p))}`),
-    `Total: ${fmtRp(total)}${grosir ? " (harga grosir)" : ""} — belum termasuk ongkir`,
+    `Total: ${fmtRp(total)}${keranjang.hemat > 0 ? ` (sudah hemat ${fmtRp(keranjang.hemat)})` : ""} — belum termasuk ongkir`,
     "",
     `Nama: ${pembeli.nama.trim()}`,
     `No. WA: ${pembeli.wa.trim()}`,
@@ -400,7 +403,7 @@ export default function Toko() {
           {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[color:var(--toko,#004aad)] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
         </div>
         <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
-        <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}</div>
+        <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}{g.isi.some((p) => hargaCoret(p)) && <span className="ml-1.5 text-xs font-normal text-stone-400 line-through">{fmtRp(Math.min(...g.isi.map((p) => p.ecer)))}</span>}</div>
         {g.isi.length > 1 && <div className="text-xs text-stone-500">{g.isi.length} varian</div>}
       </button>
     );
@@ -432,7 +435,7 @@ export default function Toko() {
     <div key={p.sku} className="flex items-center gap-3 border-b border-stone-100 py-2.5">
       <button onClick={() => setFotoSku(p.sku)} className="flex-1 min-w-0 text-left">
         <span className="block text-sm font-medium break-words">{label}</span>
-        <span className="block text-xs text-stone-500">{fmtRp(harga(p))}{p.stok > 0 && `, stok ${p.stok}`}</span>
+        <span className="block text-xs text-stone-500">{hargaCoret(p) && <s className="mr-1 text-stone-400">{fmtRp(p.ecer)}</s>}{fmtRp(harga(p))}{p.stok > 0 && `, stok ${p.stok}`}</span>
       </button>
       {p.stok <= 0 ? <span className="shrink-0 rounded-full bg-stone-200 text-stone-600 text-xs font-semibold px-3 py-1.5">Stok habis</span> : <>
       <button aria-label={`Kurangi ${label}`} onClick={() => ubah(p, jml(p) - 1)} className="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center"><Minus size={16} /></button>
@@ -495,7 +498,7 @@ export default function Toko() {
             {hiasan.banner.length > 0 ? <Banner daftar={hiasan.banner} /> : (
               <section className="rounded-2xl bg-gradient-to-br from-[color:var(--toko,#004aad)] to-[color:var(--toko2,#2a7de1)] text-white p-5">
                 <h2 className="text-xl font-bold">{profil.nama}</h2>
-                <p className="text-sm mt-1 opacity-90">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
+                {grosirInfo && <p className="text-sm mt-1 opacity-90">Beli {grosirInfo.minPcs} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>}
                 <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[color:var(--toko,#004aad)] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
               </section>
             )}
@@ -518,7 +521,7 @@ export default function Toko() {
           </div>
         ) : (
           <>
-            <p className="text-sm text-stone-600 mb-3">Beli {JUMLAH_GROSIR} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>
+            {grosirInfo && <p className="text-sm text-stone-600 mb-3">Beli {grosirInfo.minPcs} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>}
             {tampil.length === 0 ? (
               <p className="text-center text-stone-500 py-16">Produk tidak ditemukan. Coba kata atau kategori lain.</p>
             ) : (
@@ -569,8 +572,9 @@ export default function Toko() {
             ) : (
               <>
                 {baris.map((p) => barisJumlah(p, `${p.judul} ${p.varian}`))}
+                {keranjang.hemat > 0 && <div className="flex justify-between text-sm text-green-700 pt-2"><span>Hemat promo</span><span>- {fmtRp(keranjang.hemat)}</span></div>}
                 <div className="flex justify-between font-bold py-3"><span>Total{grosir ? " (grosir)" : ""}</span><span>{fmtRp(total)}</span></div>
-                {!grosir && <p className="text-xs text-stone-500 mb-2">Tambah {JUMLAH_GROSIR - totalPcs} pcs lagi untuk harga grosir.</p>}
+                {keranjang.kurangGrosir > 0 && <p className="text-xs text-stone-500 mb-2">Tambah {keranjang.kurangGrosir} pcs lagi untuk harga grosir.</p>}
                 {[["nama", "Nama", "name"], ["wa", "Nomor WhatsApp", "tel"], ["alamat", "Alamat lengkap, kecamatan, kota", "street-address"], ["catatan", "Catatan (boleh kosong)", "off"]].map(([k, label, auto]) => (
                   <label key={k} className="block text-sm mb-2">
                     {label}
