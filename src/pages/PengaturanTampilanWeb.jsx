@@ -34,7 +34,7 @@ async function ambilKatalog(ent) {
 }
 
 // Bentuk promo untuk form (teks untuk kolom angka) dan dari form ke bentuk simpanan.
-const promoKosong = () => ({ id: idBaru(), judul: "", isi: "", gambar: "", mulai: "", selesai: "", jenis: "info", aktif: true, nilai: "", minPcs: String(MIN_GROSIR_DEFAULT), cakupan: "semua", kategori: [], sku: [], pajang: false });
+const promoKosong = () => ({ id: idBaru(), judul: "", isi: "", gambar: "", mulai: "", selesai: "", jenis: "info", aktif: true, nilai: "", minPcs: String(MIN_GROSIR_DEFAULT), cakupan: "semua", kategori: [], sku: [], pajang: false, kuota: "" });
 const promoDariDb = (p) => ({
   ...promoKosong(),
   id: p.id || idBaru(), judul: p.judul || "", isi: p.isi || "", gambar: p.gambar || "", mulai: p.mulai || "", selesai: p.selesai || "",
@@ -42,7 +42,7 @@ const promoDariDb = (p) => ({
   nilai: p.nilai ? String(p.nilai) : "", minPcs: String(p.minPcs || MIN_GROSIR_DEFAULT),
   cakupan: ["kategori", "sku"].includes(p.cakupan) ? p.cakupan : "semua",
   kategori: Array.isArray(p.kategori) ? p.kategori.map(String) : [], sku: Array.isArray(p.sku) ? p.sku.map(String) : [],
-  pajang: p.pajang === true,
+  pajang: p.pajang === true, kuota: Number(p.kuota) > 0 ? String(Math.floor(Number(p.kuota))) : "",
 });
 const angkaForm = (v) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 const rp = (n) => "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
@@ -51,16 +51,19 @@ function promoUntukDb(p) {
   if (p.jenis === "grosir") return { ...dasar, minPcs: Math.max(1, Math.floor(angkaForm(p.minPcs)) || MIN_GROSIR_DEFAULT) };
   if (!["persen", "nominal", "khusus"].includes(p.jenis)) return dasar;
   const cakupan = p.jenis === "khusus" ? "sku" : p.cakupan;
-  return { ...dasar, nilai: angkaForm(p.nilai), cakupan, kategori: cakupan === "kategori" ? p.kategori : [], sku: cakupan === "sku" ? p.sku : [] };
+  // Kuota: kosong = 0 = tanpa batas. Angka minus sengaja tidak dipotong jadi 0 supaya ditolak periksaPromo (bukan diam-diam jadi tanpa batas).
+  return { ...dasar, nilai: angkaForm(p.nilai), cakupan, kategori: cakupan === "kategori" ? p.kategori : [], sku: cakupan === "sku" ? p.sku : [], kuota: Math.floor(angkaForm(p.kuota)) };
 }
 // Satu kalimat yang menjelaskan efek promo, supaya admin tidak salah paham.
 function ringkasPromo(p, namaKat) {
   const n = angkaForm(p.nilai);
+  const kuota = Math.floor(angkaForm(p.kuota));
+  const batas = kuota > 0 ? ` Kuota ${kuota} pcs, setelah habis harga kembali normal.` : "";
   const untuk = p.cakupan === "kategori" ? `kategori ${p.kategori.map(namaKat).join(", ") || "(belum dipilih)"}` : p.cakupan === "sku" ? `${p.sku.length} SKU pilihan` : "semua barang";
   if (p.jenis === "grosir") return `Beli minimal ${Math.max(1, Math.floor(angkaForm(p.minPcs)) || MIN_GROSIR_DEFAULT)} pcs (boleh campur barang): semua barang yang punya harga grosir memakai harga grosir.`;
-  if (p.jenis === "persen") return `Diskon ${n || 0}% dari harga ecer untuk ${untuk}.`;
-  if (p.jenis === "nominal") return `Potongan ${rp(n)} per pcs dari harga ecer untuk ${untuk}.`;
-  if (p.jenis === "khusus") return `Harga ${rp(n)} per pcs untuk ${p.sku.length} SKU pilihan.`;
+  if (p.jenis === "persen") return `Diskon ${n || 0}% dari harga ecer untuk ${untuk}.${batas}`;
+  if (p.jenis === "nominal") return `Potongan ${rp(n)} per pcs dari harga ecer untuk ${untuk}.${batas}`;
+  if (p.jenis === "khusus") return `Harga ${rp(n)} per pcs untuk ${p.sku.length} SKU pilihan.${batas}`;
   return "Pengumuman saja, harga tidak berubah.";
 }
 
@@ -105,6 +108,7 @@ export default function PengaturanTampilanWeb({ showToast }) {
   const [galat, setGalat] = useState("");
   const [proses, setProses] = useState(false);
   const [potong, setPotong] = useState(null); // file banner yang sedang dipotong (PotongGambar)
+  const [terjual, setTerjual] = useState({}); // { idPromo: pcs yang sudah terjual } untuk promo berkuota
 
   useEffect(() => {
     let batal = false;
@@ -131,6 +135,10 @@ export default function PengaturanTampilanWeb({ showToast }) {
           medsos: { instagram: "", tiktok: "", facebook: "", shopee: "", ...(row?.medsos || {}) },
           warna: row?.warna || "", warnaAwal: row?.warna || "",
         });
+        // Jumlah terjual per promo berkuota; kalau SQL kuota belum dijalankan cukup dilewati.
+        panggil("rpc/kuota_promo_web", { method: "POST", body: JSON.stringify({ p_entitas: ent }) })
+          .then((t) => { if (!batal && t && typeof t === "object") setTerjual(t); })
+          .catch(() => {});
       } catch (e) { if (!batal) setGalat(e.message); }
     })();
     return () => { batal = true; };
@@ -297,6 +305,12 @@ export default function PengaturanTampilanWeb({ showToast }) {
             {p.jenis === "khusus" && (
               <label className="block">Harga khusus per pcs (Rp)
                 <input type="number" min="1" value={p.nilai} onChange={(e) => ubahPromo(p.id, { nilai: e.target.value })} className={KOLOM} placeholder="mis. 45000" />
+              </label>
+            )}
+            {["persen", "nominal", "khusus"].includes(p.jenis) && (
+              <label className="block">Kuota promo (pcs, boleh kosong)
+                <input type="number" min="1" step="1" value={p.kuota} onChange={(e) => ubahPromo(p.id, { kuota: e.target.value })} className={KOLOM} placeholder="kosong = tanpa batas, mis. 100" />
+                <span className="block text-xs">Batas total pcs yang boleh terjual dengan harga promo ini (semua barang yang kena promo dihitung bersama). Setelah habis, harga kembali normal. Pesanan yang dibatalkan mengembalikan kuota.{terjual[p.id] != null && ` Sudah terjual ${terjual[p.id]} pcs.`}</span>
               </label>
             )}
 

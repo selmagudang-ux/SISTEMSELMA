@@ -132,7 +132,7 @@ function DaftarPesanan({ showToast }) {
           <div>{p.alamat}</div>
           {p.catatan && <div>Catatan: {p.catatan}</div>}
           <ul className="border-t border-slate-500/30 pt-1">
-            {p.item.map((i) => <li key={i.sku}>{i.qty} x {i.nama} ({i.sku}) @ {fmtRp(i.harga)}</li>)}
+            {p.item.map((i, n) => <li key={`${i.sku}-${n}`}>{i.qty} x {i.nama} ({i.sku}) @ {fmtRp(i.harga)}</li>)}
           </ul>
           <div>{p.stok_dipotong && <span className="text-xs mr-2">Stok sudah dipotong.</span>}Barang {fmtRp(p.total)}{Number(p.ongkir) > 0 && <> + ongkir {fmtRp(p.ongkir)}</>}</div>
           <div>Pembayaran: <b>{BAYAR[p.bayar]}</b>{p.metode && ` (${p.metode})`}</div>

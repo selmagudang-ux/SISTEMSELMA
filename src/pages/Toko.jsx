@@ -3,7 +3,7 @@ import LacakPesanan from "../components/LacakPesanan";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList, ChevronLeft, ChevronRight } from "lucide-react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
-import { siapkanPromo, promoTampil, infoGrosir, hargaBarang, hitungKeranjang, barangKenaPromo, labelPromo } from "../lib/promoWeb";
+import { siapkanPromo, promoTampil, infoGrosir, hargaBarang, hitungKeranjang, barangKenaPromo, labelPromo, teksKuota } from "../lib/promoWeb";
 
 // WEB JUALAN PUBLIK per PT — dibuka lewat /toko/<kode PT>, mis. /toko/ops atau /toko/alv.
 // Berdiri sendiri (tanpa login SELMA). Barang diambil langsung dari Master Barang PT itu:
@@ -111,6 +111,7 @@ function HalamanPromo({ promo, onBelanja }) {
           <div className="p-4 space-y-1">
             <h3 className="font-bold">{p.judul}</h3>
             {p.isi && <p className="text-sm text-stone-700 whitespace-pre-line">{p.isi}</p>}
+            {teksKuota(p) && <p className={`text-xs font-semibold ${p.sisa != null && p.sisa <= 0 ? "text-stone-500" : "text-red-600"}`}>{teksKuota(p)}</p>}
             {p.selesai && <p className="text-xs text-stone-500">Berlaku sampai {tglPanjang(p.selesai)}</p>}
           </div>
         </article>
@@ -246,6 +247,11 @@ export default function Toko() {
   const [hiasan, setHiasan] = useState({ banner: [], spesial: [], rekomendasi: [], promo: [], alamat: "", jam: "", tentang: "", medsos: {}, warna: "" }); // pengaturan Tampilan Web dari admin
   const [laris, setLaris] = useState([]); // urutan SKU terlaris (web + grosir) dari fungsi produk_terlaris_web
   const [terjual, setTerjual] = useState({}); // sku -> jumlah terjual, bila fungsi database mengirimnya (bentuk [{sku, terjual}])
+  const [kuotaTerpakai, setKuotaTerpakai] = useState({}); // idPromo -> pcs yang sudah terjual lewat promo berkuota (fungsi database kuota_promo_web)
+  // Gagal dimuat (mis. SQL kuota belum dijalankan) = anggap belum ada yang terjual; harga di pesanan tetap dihitung database.
+  const muatKuota = (kode) => panggilRpc("kuota_promo_web", { p_entitas: kode })
+    .then((t) => setKuotaTerpakai(t && typeof t === "object" && !Array.isArray(t) ? t : {}))
+    .catch(() => {});
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
 
@@ -310,6 +316,7 @@ export default function Toko() {
           alamat: String(h.alamat || "").trim(), jam: String(h.jam || "").trim(), tentang: String(h.tentang || "").trim(),
           medsos: h.medsos && typeof h.medsos === "object" && !Array.isArray(h.medsos) ? h.medsos : {}, warna: String(h.warna || "").trim(),
         });
+        muatKuota(kode);
         document.title = namaStoreEntitas(set, kode);
         setStatus("siap");
       } catch {
@@ -358,7 +365,7 @@ export default function Toko() {
   // Mencari atau memilih kategori selalu membawa ke daftar Produk; selain itu mengikuti menu yang dipilih.
   const hal = cari.trim() !== "" || kategori !== "" ? "produk" : halaman;
   const lihatProduk = hal === "produk";
-  const promoSiap = useMemo(() => siapkanPromo(hiasan.promo), [hiasan.promo]);
+  const promoSiap = useMemo(() => siapkanPromo(hiasan.promo, kuotaTerpakai), [hiasan.promo, kuotaTerpakai]);
   const promoAktif = useMemo(() => promoTampil(promoSiap), [promoSiap]); // yang tampil di halaman Promo
   const grosirInfo = useMemo(() => infoGrosir(promoSiap), [promoSiap]); // promo grosir yang sedang berlaku (atau null)
   // Blok promo di Beranda: promo berlaku yang diberi tanda "Pajang", beserta barang berstok yang benar-benar kena promonya.
@@ -382,6 +389,7 @@ export default function Toko() {
   // Harga per barang mengikuti promo yang berlaku dan total pcs keranjang (aturan sama dengan buat_pesanan_web di database).
   const keranjang = hitungKeranjang(baris.map((p) => ({ ...p, jml: jml(p) })), promoSiap);
   const total = keranjang.total;
+  const rincianBaris = new Map(keranjang.baris.map((b) => [b.sku, b])); // sku -> hasil hitung (bagian harga bila kuota promo tidak cukup)
   const grosir = keranjang.grosirAktif;
   const harga = (p) => hargaBarang(p, totalPcs, promoSiap).harga;
   const hargaCoret = (p) => { const h = harga(p); return h < p.ecer ? p.ecer : null; };
@@ -406,7 +414,11 @@ export default function Toko() {
 
   const pesan = [
     "Halo, saya mau pesan:",
-    ...baris.map((p) => `- ${p.judul} ${p.varian} (${p.sku}) x ${jml(p)} = ${fmtRp(harga(p) * jml(p))}`),
+    ...baris.flatMap((p) => {
+      const b = rincianBaris.get(p.sku);
+      const utama = `- ${p.judul} ${p.varian} (${p.sku}) x ${jml(p)} = ${fmtRp(b ? b.subtotal : harga(p) * jml(p))}`;
+      return b && b.bagian.length > 1 ? [utama, ...b.bagian.map((x) => `    ${x.qty} x ${fmtRp(x.harga)}${x.promo?.kuota > 0 ? " (promo)" : ""}`)] : [utama];
+    }),
     `Total: ${fmtRp(total)}${keranjang.hemat > 0 ? ` (sudah hemat ${fmtRp(keranjang.hemat)})` : ""} — belum termasuk ongkir`,
     "",
     `Nama: ${pembeli.nama.trim()}`,
@@ -426,6 +438,7 @@ export default function Toko() {
     const termurah = Math.min(...g.isi.map(harga));
     const dipilih = g.isi.reduce((n, p) => n + jml(p), 0);
     const habis = g.isi.every((p) => p.stok <= 0);
+    const promoKuota = g.isi.map((p) => hargaBarang(p, totalPcs, promoSiap)).filter((h) => h.promo && h.promo.kuota > 0).sort((a, b) => a.harga - b.harga)[0];
     return (
       <button key={g.key} onClick={() => { setBuka(g.key); setFotoSku(null); }} className={`text-left ${kelas}`}>
         <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
@@ -435,6 +448,7 @@ export default function Toko() {
         </div>
         <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
         <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}{g.isi.some((p) => hargaCoret(p)) && <span className="ml-1.5 text-xs font-normal text-stone-400 line-through">{fmtRp(Math.min(...g.isi.map((p) => p.ecer)))}</span>}</div>
+        {promoKuota && <div className="text-xs font-semibold text-red-600">{teksKuota(promoKuota.promo)}</div>}
         {jual > 0 && <div className="text-xs text-stone-500">Terjual {jual.toLocaleString("id-ID")}</div>}
         {g.isi.length > 1 && <div className="text-xs text-stone-500">{g.isi.length} varian</div>}
       </button>
@@ -454,6 +468,7 @@ export default function Toko() {
       const isi = await res.json().catch(() => null);
       if (!res.ok) throw new Error(isi?.code === "P0001" ? isi.message : "Pesanan gagal dikirim. Coba lagi atau pakai WhatsApp.");
       setKirim({ proses: false, galat: "", hasil: isi });
+      muatKuota(kodePt);
       try { localStorage.setItem("toko-login-wa", pembeli.wa.trim()); } catch { /* penyimpanan diblokir */ }
       setQty({});
       simpan(`keranjang-${kodeUrl}`, {});
@@ -463,11 +478,18 @@ export default function Toko() {
   };
 
   // Dipakai di lembar varian dan di keranjang.
-  const barisJumlah = (p, label) => (
+  const barisJumlah = (p, label) => {
+    const b = rincianBaris.get(p.sku);
+    const pecah = !!b && b.bagian.length > 1; // kuota promo tidak cukup untuk semua pcs: sebagian harga promo, sisanya harga normal
+    const hp = hargaBarang(p, totalPcs, promoSiap);
+    const promoKuota = !pecah && hp.promo && hp.promo.kuota > 0 ? hp.promo : null;
+    return (
     <div key={p.sku} className="flex items-center gap-3 border-b border-stone-100 py-2.5">
       <button onClick={() => setFotoSku(p.sku)} className="flex-1 min-w-0 text-left">
         <span className="block text-sm font-medium break-words">{label}</span>
-        <span className="block text-xs text-stone-500">{hargaCoret(p) && <s className="mr-1 text-stone-400">{fmtRp(p.ecer)}</s>}{fmtRp(harga(p))}{p.stok > 0 && `, stok ${p.stok}`}</span>
+        <span className="block text-xs text-stone-500">{pecah ? b.bagian.map((x) => `${x.qty} x ${fmtRp(x.harga)}`).join(" + ") : <>{hargaCoret(p) && <s className="mr-1 text-stone-400">{fmtRp(p.ecer)}</s>}{fmtRp(harga(p))}</>}{p.stok > 0 && `, stok ${p.stok}`}</span>
+        {pecah && <span className="block text-xs text-amber-700">Kuota promo tidak cukup untuk semua pcs, sebagian memakai harga normal.</span>}
+        {promoKuota && <span className="block text-xs font-semibold text-red-600">{teksKuota(promoKuota)}</span>}
       </button>
       {p.stok <= 0 ? <span className="shrink-0 rounded-full bg-stone-200 text-stone-600 text-xs font-semibold px-3 py-1.5">Stok habis</span> : <>
       <button aria-label={`Kurangi ${label}`} onClick={() => ubah(p, jml(p) - 1)} className="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center"><Minus size={16} /></button>
@@ -475,7 +497,8 @@ export default function Toko() {
       <button aria-label={`Tambah ${label}`} onClick={() => ubah(p, jml(p) + 1)} className="w-10 h-10 rounded-full bg-[color:var(--toko,#004aad)] text-white flex items-center justify-center"><Plus size={16} /></button>
       </>}
     </div>
-  );
+    );
+  };
 
   if (status === "memuat") return <div className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-500"><Loader2 className="animate-spin mr-2" size={18} />Memuat produk…</div>;
   if (status === "tidak-ada") return <div className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-600 px-6 text-center">Toko tidak ditemukan. Periksa kembali alamat webnya.</div>;
@@ -543,6 +566,7 @@ export default function Toko() {
                   <h2 className="font-bold text-lg">{p.judul} <span className="align-middle ml-1 rounded-full bg-red-500 text-white text-xs font-bold px-2 py-0.5">{labelPromo(p)}</span></h2>
                   <button onClick={() => lihatBagian(p.judul, semua)} className="text-sm text-[color:var(--toko,#004aad)] font-semibold shrink-0">Lihat semua</button>
                 </div>
+                {teksKuota(p) && <p className="text-xs font-semibold text-red-600 -mt-1 mb-1">{teksKuota(p)}</p>}
                 {p.selesai && <p className="text-xs text-stone-500 -mt-1 mb-2">Berlaku sampai {tglPanjang(p.selesai)}</p>}
                 <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0"))}</div>
               </section>
