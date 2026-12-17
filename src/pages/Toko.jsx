@@ -554,8 +554,7 @@ export default function Toko() {
             ) : kirim.hasil ? (
               <div className="text-center py-8">
                 <p className="text-lg font-bold">Pesanan {kirim.hasil.nomor} diterima</p>
-                <p className="text-sm text-stone-600 mt-2 mb-4">Admin akan menghubungi WhatsApp kamu untuk ongkir dan total akhir. Kamu bisa lihat cara bayar di bawah.</p>
-                <BayarPesanan nomor={kirim.hasil.nomor} wa={pembeli.wa} />
+                <p className="text-sm text-stone-600 mt-2 mb-4">Menunggu konfirmasi admin. Kami akan mengabari ongkir dan total akhir lewat WhatsApp. Jangan transfer dulu, tombol bayar muncul di Pesanan saya setelah pesanan dikonfirmasi.</p>
                 <button onClick={() => setBuka("pesanan")} className="w-full mt-4 text-sm text-[color:var(--toko,#004aad)] font-semibold">Lihat semua pesanan saya</button>
               </div>
             ) : baris.length === 0 ? (
