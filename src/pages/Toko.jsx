@@ -469,7 +469,10 @@ export default function Toko() {
     <div className="min-h-screen bg-white text-stone-900" style={{ colorScheme: "light", "--toko": warnaToko, "--toko2": terangkan(warnaToko) }}>
       <header className="bg-[color:var(--toko,#004aad)] text-white">
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
-          <h1 className="text-xl font-bold">{profil.nama}</h1>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold">{profil.nama}</h1>
+            <a href="/toko" className="text-xs underline opacity-90">‹ Ganti toko</a>
+          </div>
           <div className="flex items-center gap-2 shrink-0">
             <button onClick={() => setBuka("pesanan")} className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 h-10 text-sm font-semibold"><ClipboardList size={18} />Pesanan saya</button>
             {profil.wa && (
