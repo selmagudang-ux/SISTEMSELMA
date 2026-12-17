@@ -6,7 +6,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, n
 
 // WEB JUALAN PUBLIK per PT — dibuka lewat /toko/<kode PT>, mis. /toko/ops atau /toko/alv.
 // Berdiri sendiri (tanpa login SELMA). Barang diambil langsung dari Master Barang PT itu:
-//   - hanya SKU aktif yang stoknya di PT tersebut > 0
+//   - SKU aktif di PT tersebut; yang stoknya 0 tampil "Stok habis" dan tidak bisa dipesan
 //   - foto = foto barang terbaru per SKU (items.foto_url)
 //   - harga ecer; kalau total belanja >= JUMLAH_GROSIR pcs (boleh campur barang), SEMUA barang
 //     memakai harga grosir.
@@ -271,7 +271,7 @@ export default function Toko() {
         const daftar = sku
           .map((s) => {
             const st = Array.isArray(s.sku_stok) ? s.sku_stok[0] : s.sku_stok;
-            const stok = Number(st?.stok ?? 0);
+            const stok = Math.max(0, Number(st?.stok ?? 0));
             const katLabel = lbl("kategori", s.kategori);
             const nama = tanpaDobel(s.nama ? s.nama.split("·") : [katLabel, lbl("subkategori", s.subkategori), s.model, lbl("warna", s.warna), lbl("ukuran", s.ukuran)]).join(" · ");
             // Nama berpola "A · B · C" dianggap susunan otomatis, bukan nama khusus, supaya variannya tetap tergabung.
@@ -282,7 +282,7 @@ export default function Toko() {
             const key = namaKhusus ? `n|${namaKhusus}` : s.subkategori || s.model ? [s.kategori, s.subkategori, s.model].join("|") : s.sku;
             return { sku: s.sku, key, judul, varian, nama, kategori: katLabel, ecer: Number(s.ecer) || 0, grosir: Number(s.grosir) || 0, stok, foto: fotoPer.get(s.sku) || null, tgl: tglPer.get(s.sku) || "", nonaktif: !!s.nonaktif };
           })
-          .filter((p) => !p.nonaktif && p.stok > 0 && p.ecer > 0);
+          .filter((p) => !p.nonaktif && p.ecer > 0);
         if (batal) return;
         setProfil({ nama: namaStoreEntitas(set, kode) || namaUsahaEntitas(set, kode), wa: nomorWa(tp?.[0]?.wa) || nomorWa(pengaturanEntitas(set, kode).telepon) });
         setProduk(daftar);
@@ -312,7 +312,9 @@ export default function Toko() {
       if (!peta.has(p.key)) peta.set(p.key, { key: p.key, judul: p.judul, kategori: p.kategori, isi: [] });
       peta.get(p.key).isi.push(p);
     });
-    return [...peta.values()].sort((x, y) => x.judul.localeCompare(y.judul, "id", { numeric: true }));
+    // Grup yang semua variannya habis ditaruh paling bawah.
+    const habis = (g) => Number(g.isi.every((p) => p.stok <= 0));
+    return [...peta.values()].sort((x, y) => habis(x) - habis(y) || x.judul.localeCompare(y.judul, "id", { numeric: true }));
   }, [produk]);
   const tampil = useMemo(() => {
     const q = cari.trim().toLowerCase();
@@ -321,20 +323,21 @@ export default function Toko() {
 
   // Blok Beranda. Terbaru = foto barang paling baru ditambahkan; Terlaris = urutan dari database
   // (pesanan web + grosir, 90 hari terakhir); Rekomendasi = acak dari barang yang punya foto.
-  const grupBaru = useMemo(() => grup
+  const grupReady = useMemo(() => grup.filter((g) => g.isi.some((p) => p.stok > 0)), [grup]);
+  const grupBaru = useMemo(() => grupReady
     .map((g) => ({ g, t: g.isi.reduce((m, p) => (p.tgl > m ? p.tgl : m), "") }))
     .filter((x) => x.t)
     .sort((a, b) => b.t.localeCompare(a.t))
-    .slice(0, 10).map((x) => x.g), [grup]);
-  const grupLaris = useMemo(() => grupDariSku(laris, produk, grup, 10), [laris, produk, grup]);
-  const grupSpesial = useMemo(() => grupDariSku(hiasan.spesial, produk, grup, 10), [hiasan.spesial, produk, grup]);
+    .slice(0, 10).map((x) => x.g), [grupReady]);
+  const grupLaris = useMemo(() => grupDariSku(laris, produk, grupReady, 10), [laris, produk, grupReady]);
+  const grupSpesial = useMemo(() => grupDariSku(hiasan.spesial, produk, grupReady, 10), [hiasan.spesial, produk, grupReady]);
   const grupRekom = useMemo(() => {
-    const pilihan = grupDariSku(hiasan.rekomendasi, produk, grup, 12);
+    const pilihan = grupDariSku(hiasan.rekomendasi, produk, grupReady, 12);
     if (pilihan.length > 0) return pilihan; // pilihan admin; kosong -> acak
-    const a = grup.filter((g) => g.isi.some((p) => p.foto));
+    const a = grupReady.filter((g) => g.isi.some((p) => p.foto));
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a.slice(0, 8);
-  }, [grup, produk, hiasan.rekomendasi]);
+  }, [grupReady, produk, hiasan.rekomendasi]);
   // Mencari atau memilih kategori selalu membawa ke daftar Produk; selain itu mengikuti menu yang dipilih.
   const hal = cari.trim() !== "" || kategori !== "" ? "produk" : halaman;
   const lihatProduk = hal === "produk";
@@ -388,10 +391,12 @@ export default function Toko() {
     const foto = g.isi.find((p) => p.foto)?.foto;
     const termurah = Math.min(...g.isi.map(harga));
     const dipilih = g.isi.reduce((n, p) => n + jml(p), 0);
+    const habis = g.isi.every((p) => p.stok <= 0);
     return (
       <button key={g.key} onClick={() => { setBuka(g.key); setFotoSku(null); }} className={`text-left ${kelas}`}>
         <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
-          {foto ? <img src={foto} alt="" loading="lazy" className="w-full h-full object-cover" /> : <ShoppingBag className="text-stone-300" size={32} />}
+          {foto ? <img src={foto} alt="" loading="lazy" className={`w-full h-full object-cover ${habis ? "opacity-40" : ""}`} /> : <ShoppingBag className="text-stone-300" size={32} />}
+          {habis && <span className="absolute inset-x-0 bottom-0 bg-stone-900/80 text-white text-xs font-bold text-center py-1">Stok habis</span>}
           {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[color:var(--toko,#004aad)] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
         </div>
         <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
@@ -427,11 +432,13 @@ export default function Toko() {
     <div key={p.sku} className="flex items-center gap-3 border-b border-stone-100 py-2.5">
       <button onClick={() => setFotoSku(p.sku)} className="flex-1 min-w-0 text-left">
         <span className="block text-sm font-medium break-words">{label}</span>
-        <span className="block text-xs text-stone-500">{fmtRp(harga(p))}, stok {p.stok}</span>
+        <span className="block text-xs text-stone-500">{fmtRp(harga(p))}{p.stok > 0 && `, stok ${p.stok}`}</span>
       </button>
+      {p.stok <= 0 ? <span className="shrink-0 rounded-full bg-stone-200 text-stone-600 text-xs font-semibold px-3 py-1.5">Stok habis</span> : <>
       <button aria-label={`Kurangi ${label}`} onClick={() => ubah(p, jml(p) - 1)} className="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center"><Minus size={16} /></button>
       <input aria-label={`Jumlah ${label}`} inputMode="numeric" value={jml(p) || ""} placeholder="0" onChange={(e) => ubah(p, Number(e.target.value.replace(/\D/g, "")))} className="w-12 text-center font-semibold text-base border-b border-stone-300 bg-white text-stone-900" />
       <button aria-label={`Tambah ${label}`} onClick={() => ubah(p, jml(p) + 1)} className="w-10 h-10 rounded-full bg-[color:var(--toko,#004aad)] text-white flex items-center justify-center"><Plus size={16} /></button>
+      </>}
     </div>
   );
 
