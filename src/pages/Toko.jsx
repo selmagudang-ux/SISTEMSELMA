@@ -230,6 +230,7 @@ export default function Toko() {
   const [kirim, setKirim] = useState({ proses: false, galat: "", hasil: null });
   const [kodePt, setKodePt] = useState("");
   const [halaman, setHalaman] = useState("beranda"); // beranda | produk
+  const [bagian, setBagian] = useState(null); // { judul, isi } = daftar lengkap satu blok Beranda yang dibuka lewat "Lihat semua"
   const [hiasan, setHiasan] = useState({ banner: [], spesial: [], rekomendasi: [], promo: [], alamat: "", jam: "", tentang: "", medsos: {}, warna: "" }); // pengaturan Tampilan Web dari admin
   const [laris, setLaris] = useState([]); // urutan SKU terlaris (web + grosir) dari fungsi produk_terlaris_web
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
@@ -325,12 +326,14 @@ export default function Toko() {
   // Blok Beranda. Terbaru = foto barang paling baru ditambahkan; Terlaris = urutan dari database
   // (pesanan web + grosir, 90 hari terakhir); Rekomendasi = acak dari barang yang punya foto.
   const grupReady = useMemo(() => grup.filter((g) => g.isi.some((p) => p.stok > 0)), [grup]);
-  const grupBaru = useMemo(() => grupReady
+  const grupBaruSemua = useMemo(() => grupReady
     .map((g) => ({ g, t: g.isi.reduce((m, p) => (p.tgl > m ? p.tgl : m), "") }))
     .filter((x) => x.t)
     .sort((a, b) => b.t.localeCompare(a.t))
-    .slice(0, 10).map((x) => x.g), [grupReady]);
-  const grupLaris = useMemo(() => grupDariSku(laris, produk, grupReady, 10), [laris, produk, grupReady]);
+    .map((x) => x.g), [grupReady]);
+  const grupBaru = useMemo(() => grupBaruSemua.slice(0, 10), [grupBaruSemua]);
+  const grupLarisSemua = useMemo(() => grupDariSku(laris, produk, grupReady, Infinity), [laris, produk, grupReady]);
+  const grupLaris = useMemo(() => grupLarisSemua.slice(0, 10), [grupLarisSemua]);
   const grupSpesial = useMemo(() => grupDariSku(hiasan.spesial, produk, grupReady, 10), [hiasan.spesial, produk, grupReady]);
   const grupRekom = useMemo(() => {
     const pilihan = grupDariSku(hiasan.rekomendasi, produk, grupReady, 12);
@@ -354,9 +357,9 @@ export default function Toko() {
         const ranks = g.isi.map((x) => (p.cakupan === "sku" ? p.sku.findIndex((s) => s.toLowerCase() === x.sku.toLowerCase()) : peringkat.get(x.sku) ?? 1e9)).filter((r) => r >= 0);
         return ranks.length ? Math.min(...ranks) : 1e9;
       };
-      const isi = grupReady.filter((g) => g.isi.some((x) => x.stok > 0 && barangKenaPromo(p, x))).sort((a, b) => urut(a) - urut(b)).slice(0, 12);
-      return { p, isi };
-    }).filter((x) => x.isi.length > 0);
+      const semua = grupReady.filter((g) => g.isi.some((x) => x.stok > 0 && barangKenaPromo(p, x))).sort((a, b) => urut(a) - urut(b));
+      return { p, isi: semua.slice(0, 12), semua };
+    }).filter((x) => x.semua.length > 0);
   }, [promoAktif, grupReady, laris]);
 
   // Jumlah tersimpan dibatasi stok terbaru.
@@ -400,7 +403,8 @@ export default function Toko() {
   ].join("\n");
 
   const MENU = [["beranda", "Beranda"], ["produk", "Produk"], ["promo", "Promo"], ["tentang", "Tentang Kami"], ["kontak", "Hubungi Kami"]];
-  const pindahHal = (k) => { setHalaman(k); setCari(""); setKategori(""); window.scrollTo({ top: 0 }); };
+  const pindahHal = (k) => { setHalaman(k); setCari(""); setKategori(""); setBagian(null); window.scrollTo({ top: 0 }); };
+  const lihatBagian = (judul, isi) => { setBagian({ judul, isi }); setCari(""); setKategori(""); setHalaman("produk"); window.scrollTo({ top: 0 }); };
 
   // Kartu produk (satu grup varian), dipakai di Beranda dan di daftar Produk.
   const kartu = (g, kelas) => {
@@ -495,11 +499,11 @@ export default function Toko() {
         {(hal === "beranda" || hal === "produk") && <div className="max-w-6xl mx-auto px-4 pb-2.5">
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
-            <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari produk" className="w-full rounded-full bg-stone-100 text-stone-900 placeholder:text-stone-500 pl-9 pr-3 py-2.5 text-base" />
+            <input value={cari} onChange={(e) => { setCari(e.target.value); setBagian(null); }} placeholder="Cari produk" className="w-full rounded-full bg-stone-100 text-stone-900 placeholder:text-stone-500 pl-9 pr-3 py-2.5 text-base" />
           </div>
           <div className="flex gap-2 overflow-x-auto pt-2">
             {["", ...kategoriList].map((k) => (
-              <button key={k || "semua"} onClick={() => { setKategori(k); setHalaman("produk"); }} className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm border ${kategori === k && (k || lihatProduk) ? "bg-stone-900 text-white border-stone-900" : "border-stone-300"}`}>{k || "Semua"}</button>
+              <button key={k || "semua"} onClick={() => { setKategori(k); setBagian(null); setHalaman("produk"); }} className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm border ${kategori === k && (k || lihatProduk) ? "bg-stone-900 text-white border-stone-900" : "border-stone-300"}`}>{k || "Semua"}</button>
             ))}
           </div>
         </div>}
@@ -515,24 +519,24 @@ export default function Toko() {
               <section className="rounded-2xl bg-gradient-to-br from-[color:var(--toko,#004aad)] to-[color:var(--toko2,#2a7de1)] text-white p-5">
                 <h2 className="text-xl font-bold">{profil.nama}</h2>
                 {grosirInfo && <p className="text-sm mt-1 opacity-90">Beli {grosirInfo.minPcs} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>}
-                <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[color:var(--toko,#004aad)] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
+                <button onClick={() => { setBagian(null); setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="mt-3 rounded-full bg-white text-[color:var(--toko,#004aad)] font-semibold text-sm px-4 py-2">Lihat semua produk</button>
               </section>
             )}
-            {promoPajang.map(({ p, isi }) => (
+            {promoPajang.map(({ p, isi, semua }) => (
               <section key={p.id}>
                 <div className="flex items-baseline justify-between mb-2 gap-2">
                   <h2 className="font-bold text-lg">{p.judul} <span className="align-middle ml-1 rounded-full bg-red-500 text-white text-xs font-bold px-2 py-0.5">{labelPromo(p)}</span></h2>
-                  <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold shrink-0">Lihat semua</button>
+                  <button onClick={() => lihatBagian(p.judul, semua)} className="text-sm text-[color:var(--toko,#004aad)] font-semibold shrink-0">Lihat semua</button>
                 </div>
                 {p.selesai && <p className="text-xs text-stone-500 -mt-1 mb-2">Berlaku sampai {tglPanjang(p.selesai)}</p>}
                 <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0"))}</div>
               </section>
             ))}
-            {[["Produk Spesial", grupSpesial], ["Produk Terbaru", grupBaru], ["Produk Terlaris", grupLaris]].map(([judul, isi]) => isi.length > 0 && (
+            {[["Produk Spesial", grupSpesial, grupSpesial], ["Produk Terbaru", grupBaru, grupBaruSemua], ["Produk Terlaris", grupLaris, grupLarisSemua]].map(([judul, isi, semua]) => isi.length > 0 && (
               <section key={judul}>
                 <div className="flex items-baseline justify-between mb-2">
                   <h2 className="font-bold text-lg">{judul}</h2>
-                  <button onClick={() => { setHalaman("produk"); window.scrollTo({ top: 0 }); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold">Lihat semua</button>
+                  <button onClick={() => lihatBagian(judul, semua)} className="text-sm text-[color:var(--toko,#004aad)] font-semibold">Lihat semua</button>
                 </div>
                 <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0"))}</div>
               </section>
@@ -546,6 +550,17 @@ export default function Toko() {
             {grup.length === 0 && <p className="text-center text-stone-500 py-16">Belum ada produk yang tersedia.</p>}
           </div>
         ) : (
+          bagian && cari.trim() === "" && kategori === "" ? (
+            <>
+              <div className="flex items-baseline justify-between gap-2 mb-3">
+                <h2 className="font-bold text-lg">{bagian.judul} <span className="text-sm font-normal text-stone-500">({bagian.isi.length})</span></h2>
+                <button onClick={() => { setBagian(null); window.scrollTo({ top: 0 }); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold shrink-0">Semua produk</button>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5">
+                {bagian.isi.map((g) => kartu(g, ""))}
+              </div>
+            </>
+          ) : (
           <>
             {grosirInfo && <p className="text-sm text-stone-600 mb-3">Beli {grosirInfo.minPcs} pcs atau lebih, boleh campur, semua dapat harga grosir.</p>}
             {tampil.length === 0 ? (
@@ -556,6 +571,7 @@ export default function Toko() {
               </div>
             )}
           </>
+          )
         )}
       </main>
 
