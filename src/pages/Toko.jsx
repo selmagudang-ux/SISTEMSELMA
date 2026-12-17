@@ -25,6 +25,14 @@ const terangkan = (hex, f = 0.3) => {
 
 const fmtRp = (n) => "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
 
+function panggilRpc(nama, body) {
+  return fetch(`${SUPABASE_URL}/rest/v1/rpc/${nama}`, {
+    method: "POST",
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("rpc " + r.status))));
+}
+
 async function ambil(path, halaman = 1000) {
   const hasil = [];
   for (let off = 0; off < 100000; off += halaman) {
@@ -262,11 +270,8 @@ export default function Toko() {
             .catch(() => ambil(`toko_pembayaran?select=wa&entitas=eq.${encodeURIComponent(kode)}`))
             .catch(() => []),
           ambil(`items?select=sku,foto_url,created_at&entitas=eq.${encodeURIComponent(kode)}&foto_url=not.is.null&order=created_at.desc`),
-          fetch(`${SUPABASE_URL}/rest/v1/rpc/produk_terlaris_web`, {
-            method: "POST",
-            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ p_entitas: kode }),
-          }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+          // Versi baru mengirim [{sku, terjual}] (maks. 50); kalau belum ada di database, pakai fungsi lama (daftar SKU saja, 12 teratas).
+          panggilRpc("produk_terlaris_web_jumlah", { p_entitas: kode, p_limit: 50 }).catch(() => panggilRpc("produk_terlaris_web", { p_entitas: kode })).catch(() => []),
         ]);
         const fotoPer = new Map();
         const tglPer = new Map(); // tanggal foto terbaru per SKU, dipakai untuk blok Produk Terbaru
