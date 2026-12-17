@@ -233,6 +233,7 @@ export default function Toko() {
   const [bagian, setBagian] = useState(null); // { judul, isi } = daftar lengkap satu blok Beranda yang dibuka lewat "Lihat semua"
   const [hiasan, setHiasan] = useState({ banner: [], spesial: [], rekomendasi: [], promo: [], alamat: "", jam: "", tentang: "", medsos: {}, warna: "" }); // pengaturan Tampilan Web dari admin
   const [laris, setLaris] = useState([]); // urutan SKU terlaris (web + grosir) dari fungsi produk_terlaris_web
+  const [terjual, setTerjual] = useState({}); // sku -> jumlah terjual, bila fungsi database mengirimnya (bentuk [{sku, terjual}])
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
 
@@ -288,7 +289,10 @@ export default function Toko() {
         if (batal) return;
         setProfil({ nama: namaStoreEntitas(set, kode) || namaUsahaEntitas(set, kode), wa: nomorWa(tp?.[0]?.wa) || nomorWa(pengaturanEntitas(set, kode).telepon) });
         setProduk(daftar);
-        setLaris(Array.isArray(larisSku) ? larisSku : []);
+        // Fungsi database boleh mengirim daftar SKU saja (["A","B"]) atau SKU + jumlah terjual ([{sku:"A", terjual:15}]).
+        const larisArr = Array.isArray(larisSku) ? larisSku : [];
+        setLaris(larisArr.map((x) => (typeof x === "string" ? x : x?.sku)).filter(Boolean));
+        setTerjual(Object.fromEntries(larisArr.filter((x) => x && typeof x === "object" && x.sku).map((x) => [x.sku, Math.max(0, Math.round(Number(x.terjual ?? x.qty ?? x.jumlah) || 0))])));
         const h = tp?.[0] || {};
         const daftarArr = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
         setHiasan({
@@ -404,10 +408,11 @@ export default function Toko() {
 
   const MENU = [["beranda", "Beranda"], ["produk", "Produk"], ["promo", "Promo"], ["tentang", "Tentang Kami"], ["kontak", "Hubungi Kami"]];
   const pindahHal = (k) => { setHalaman(k); setCari(""); setKategori(""); setBagian(null); window.scrollTo({ top: 0 }); };
-  const lihatBagian = (judul, isi) => { setBagian({ judul, isi }); setCari(""); setKategori(""); setHalaman("produk"); window.scrollTo({ top: 0 }); };
+  const lihatBagian = (judul, isi, denganTerjual = false) => { setBagian({ judul, isi, terjual: denganTerjual }); setCari(""); setKategori(""); setHalaman("produk"); window.scrollTo({ top: 0 }); };
 
   // Kartu produk (satu grup varian), dipakai di Beranda dan di daftar Produk.
-  const kartu = (g, kelas) => {
+  const kartu = (g, kelas, denganTerjual = false) => {
+    const jual = denganTerjual ? g.isi.reduce((n, p) => n + (terjual[p.sku] || 0), 0) : 0;
     const foto = g.isi.find((p) => p.foto)?.foto;
     const termurah = Math.min(...g.isi.map(harga));
     const dipilih = g.isi.reduce((n, p) => n + jml(p), 0);
@@ -421,6 +426,7 @@ export default function Toko() {
         </div>
         <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
         <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}{g.isi.some((p) => hargaCoret(p)) && <span className="ml-1.5 text-xs font-normal text-stone-400 line-through">{fmtRp(Math.min(...g.isi.map((p) => p.ecer)))}</span>}</div>
+        {jual > 0 && <div className="text-xs text-stone-500">Terjual {jual.toLocaleString("id-ID")}</div>}
         {g.isi.length > 1 && <div className="text-xs text-stone-500">{g.isi.length} varian</div>}
       </button>
     );
@@ -532,13 +538,13 @@ export default function Toko() {
                 <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0"))}</div>
               </section>
             ))}
-            {[["Produk Spesial", grupSpesial, grupSpesial], ["Produk Terbaru", grupBaru, grupBaruSemua], ["Produk Terlaris", grupLaris, grupLarisSemua]].map(([judul, isi, semua]) => isi.length > 0 && (
+            {[["Produk Spesial", grupSpesial, grupSpesial, false], ["Produk Terbaru", grupBaru, grupBaruSemua, false], ["Produk Terlaris", grupLaris, grupLarisSemua, true]].map(([judul, isi, semua, denganTerjual]) => isi.length > 0 && (
               <section key={judul}>
                 <div className="flex items-baseline justify-between mb-2">
                   <h2 className="font-bold text-lg">{judul}</h2>
-                  <button onClick={() => lihatBagian(judul, semua)} className="text-sm text-[color:var(--toko,#004aad)] font-semibold">Lihat semua</button>
+                  <button onClick={() => lihatBagian(judul, semua, denganTerjual)} className="text-sm text-[color:var(--toko,#004aad)] font-semibold">Lihat semua</button>
                 </div>
-                <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0"))}</div>
+                <div className="flex gap-3 overflow-x-auto pb-2">{isi.map((g) => kartu(g, "w-36 shrink-0", denganTerjual))}</div>
               </section>
             ))}
             {grupRekom.length > 0 && (
@@ -557,7 +563,7 @@ export default function Toko() {
                 <button onClick={() => { setBagian(null); window.scrollTo({ top: 0 }); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold shrink-0">Semua produk</button>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5">
-                {bagian.isi.map((g) => kartu(g, ""))}
+                {bagian.isi.map((g) => kartu(g, "", bagian.terjual))}
               </div>
             </>
           ) : (
