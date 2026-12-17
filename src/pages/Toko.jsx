@@ -1,6 +1,6 @@
 import BayarPesanan from "../components/BayarPesanan";
 import LacakPesanan from "../components/LacakPesanan";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, Plus, Minus, ShoppingBag, Loader2, MessageCircle, X, ClipboardList, ChevronLeft, ChevronRight } from "lucide-react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, pengaturanEntitas, namaUsahaEntitas, namaStoreEntitas } from "../lib/api";
 import { siapkanPromo, promoTampil, infoGrosir, hargaBarang, hitungKeranjang, barangKenaPromo, labelPromo, teksKuota, hariIniWib } from "../lib/promoWeb";
@@ -230,6 +230,25 @@ function Banner({ daftar }) {
   );
 }
 
+// Kartu produk. Dibuat memo dan hanya menerima angka/teks sederhana, supaya klik produk atau ubah jumlah di keranjang
+// hanya menggambar ulang kartu yang benar-benar berubah, bukan ribuan kartu sekaligus (itu penyebab klik terasa lambat).
+const KartuProduk = memo(function KartuProduk({ id, judul, foto, habis, dipilih, mulai, termurah, coret, teksKuotaPromo, jual, jmlVarian, kelas, onBuka }) {
+  return (
+    <button onClick={() => onBuka(id)} className={`text-left ${kelas}`}>
+      <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
+        {foto ? <img src={foto} alt="" loading="lazy" className={`w-full h-full object-cover ${habis ? "opacity-40" : ""}`} /> : <ShoppingBag className="text-stone-300" size={32} />}
+        {habis && <span className="absolute inset-x-0 bottom-0 bg-stone-900/80 text-white text-xs font-bold text-center py-1">Stok habis</span>}
+        {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[color:var(--toko,#004aad)] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
+      </div>
+      <div className="text-sm mt-1.5 leading-snug line-clamp-2">{judul}</div>
+      <div className="font-bold">{mulai ? "mulai " : ""}{fmtRp(termurah)}{coret > 0 && <span className="ml-1.5 text-xs font-normal text-stone-400 line-through">{fmtRp(coret)}</span>}</div>
+      {teksKuotaPromo && <div className="text-xs font-semibold text-red-600">{teksKuotaPromo}</div>}
+      {jual > 0 && <div className="text-xs text-stone-500">Terjual {jual.toLocaleString("id-ID")}</div>}
+      {jmlVarian > 1 && <div className="text-xs text-stone-500">{jmlVarian} varian</div>}
+    </button>
+  );
+});
+
 export default function Toko() {
   const kodeUrl = decodeURIComponent((window.location.pathname.match(/^\/toko\/([^/]+)/) || [])[1] || "");
   const [status, setStatus] = useState("memuat"); // memuat | siap | tidak-ada | gagal
@@ -439,26 +458,19 @@ export default function Toko() {
   const lihatBagian = (judul, isi, denganTerjual = false) => { setBagian({ judul, isi, terjual: denganTerjual }); setCari(""); setKategori(""); setHalaman("produk"); window.scrollTo({ top: 0 }); };
 
   // Kartu produk (satu grup varian), dipakai di Beranda dan di daftar Produk.
+  const bukaProduk = useCallback((key) => { setBuka(key); setFotoSku(null); }, []);
   const kartu = (g, kelas, denganTerjual = false) => {
     const jual = denganTerjual ? g.isi.reduce((n, p) => n + (terjual[p.sku] || 0), 0) : 0;
-    const foto = g.isi.find((p) => p.foto)?.foto;
+    const foto = g.isi.find((p) => p.foto)?.foto || null;
     const termurah = Math.min(...g.isi.map(harga));
     const dipilih = g.isi.reduce((n, p) => n + jml(p), 0);
     const habis = g.isi.every((p) => p.stok <= 0);
     const promoKuota = g.isi.map(infoHarga).filter((h) => h.promo && h.promo.kuota > 0).sort((a, b) => a.harga - b.harga)[0];
+    const mulai = g.isi.some((p) => harga(p) !== termurah);
+    const coret = g.isi.some((p) => hargaCoret(p)) ? Math.min(...g.isi.map((p) => p.ecer)) : 0;
     return (
-      <button key={g.key} onClick={() => { setBuka(g.key); setFotoSku(null); }} className={`text-left ${kelas}`}>
-        <div className="relative aspect-square rounded-lg overflow-hidden bg-stone-100 flex items-center justify-center">
-          {foto ? <img src={foto} alt="" loading="lazy" className={`w-full h-full object-cover ${habis ? "opacity-40" : ""}`} /> : <ShoppingBag className="text-stone-300" size={32} />}
-          {habis && <span className="absolute inset-x-0 bottom-0 bg-stone-900/80 text-white text-xs font-bold text-center py-1">Stok habis</span>}
-          {dipilih > 0 && <span className="absolute top-2 right-2 rounded-full bg-[color:var(--toko,#004aad)] text-white text-xs font-bold px-2 py-1">{dipilih}</span>}
-        </div>
-        <div className="text-sm mt-1.5 leading-snug line-clamp-2">{g.judul}</div>
-        <div className="font-bold">{g.isi.some((p) => harga(p) !== termurah) ? "mulai " : ""}{fmtRp(termurah)}{g.isi.some((p) => hargaCoret(p)) && <span className="ml-1.5 text-xs font-normal text-stone-400 line-through">{fmtRp(Math.min(...g.isi.map((p) => p.ecer)))}</span>}</div>
-        {promoKuota && <div className="text-xs font-semibold text-red-600">{teksKuota(promoKuota.promo)}</div>}
-        {jual > 0 && <div className="text-xs text-stone-500">Terjual {jual.toLocaleString("id-ID")}</div>}
-        {g.isi.length > 1 && <div className="text-xs text-stone-500">{g.isi.length} varian</div>}
-      </button>
+      <KartuProduk key={g.key} id={g.key} judul={g.judul} foto={foto} habis={habis} dipilih={dipilih} mulai={mulai} termurah={termurah} coret={coret}
+        teksKuotaPromo={promoKuota ? teksKuota(promoKuota.promo) : ""} jual={jual} jmlVarian={g.isi.length} kelas={kelas} onBuka={bukaProduk} />
     );
   };
 
