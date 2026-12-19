@@ -3,6 +3,9 @@ import { bisa } from "../lib/constants";
 import { Plus, Trash2, KeyRound, Ban, CheckCircle2, Download, Save, Loader2, ChevronLeft, ChevronRight, Pencil, Stethoscope, Clock, Contact } from "lucide-react";
 import { PageHeader, EmptyState, StatCard, Field, inputClass, Badge, InputTanggal, formatTanggalID } from "../components/ui";
 import { downloadCsv, kodeHoldingPasti, namaUsahaEntitas, alamatEntitas, teleponEntitas } from "../lib/api";
+import JadwalKerja from "./JadwalKerja";
+import StrukturDivisi from "./StrukturDivisi";
+import { listDivisi } from "../lib/divisi";
 import {
   listKaryawan,
   tambahKaryawan,
@@ -99,6 +102,8 @@ export default function Absensi({ sub, showToast, session, master }) {
       {/* key=ent: berpindah perusahaan memuat ulang semua tab dari nol. */}
       {s === "rekap" && <RekapAbsensi key={ent} showToast={showToast} role={role} />}
       {s === "karyawan" && <DataKaryawan key={ent} showToast={showToast} role={role} master={master} ent={ent} />}
+      {s === "divisi" && <StrukturDivisi key={ent} showToast={showToast} role={role} />}
+      {s === "jadwal" && <JadwalKerja key={ent} showToast={showToast} role={role} master={master} ent={ent} />}
       {s === "pengaturan" && <PengaturanAbsensi key={ent} showToast={showToast} />}
     </div>
   );
@@ -880,8 +885,10 @@ function DataKaryawan({ showToast, role, master, ent }) {
   const [savingNama, setSavingNama] = useState(false);
   const [dataDiriFor, setDataDiriFor] = useState(null); // {id, nama, ...kolom data diri}
   const [savingDiri, setSavingDiri] = useState(false);
+  const [divisiList, setDivisiList] = useState([]); // struktur divisi (kosong kalau tabelnya belum ada)
 
   const load = async (force = false) => {
+    listDivisi().then(setDivisiList).catch(() => setDivisiList([]));
     try {
       setList(await listKaryawan(force));
     } catch (e) {
@@ -932,9 +939,18 @@ function DataKaryawan({ showToast, role, master, ent }) {
     }
   };
 
+  // Saran divisi: gabungan divisi bawaan + yang sudah pernah dipakai karyawan lain (supaya ejaan konsisten).
+  const divisiTersedia = Array.from(
+    new Set([
+      "Gudang", "Packing", "Admin Marketplace", "Kasir", "Keuangan",
+      ...(list || []).map((k) => String(k.divisi || "").trim()).filter(Boolean),
+    ])
+  ).sort((a, b) => a.localeCompare(b, "id"));
+
   const bukaDataDiri = (k) => {
     const f = { id: k.id, nama: k.nama };
     KOLOM_DATA_DIRI.forEach((c) => { f[c] = String(k[c] ?? "").slice(0, c.startsWith("tanggal") ? 10 : 500); });
+    f.ikut_jadwal = k.ikut_jadwal !== false;
     setDataDiriFor(f);
   };
   const simpanDataDiri = async () => {
@@ -1089,6 +1105,7 @@ function DataKaryawan({ showToast, role, master, ent }) {
               <tr>
                 <th className="text-left px-3 py-2.5 font-medium">ID Karyawan</th>
                 <th className="text-left px-3 py-2.5 font-medium">Nama</th>
+                <th className="text-left px-3 py-2.5 font-medium">Divisi</th>
                 <th className="text-left px-3 py-2.5 font-medium">Status</th>
                 {bolehEditNama && <th className="text-left px-3 py-2.5 font-medium">Tanggal masuk</th>}
                 <th className="text-right px-3 py-2.5 font-medium">Aksi</th>
@@ -1098,7 +1115,21 @@ function DataKaryawan({ showToast, role, master, ent }) {
               {list.filter((k) => k.aktif || tampilNonaktif).map((k) => (
                 <tr key={k.id} className="border-t border-slate-800/70">
                   <td className="px-3 py-2.5 font-mono text-xs">{k.id_karyawan}</td>
-                  <td className="px-3 py-2.5">{k.nama}</td>
+                  <td className="px-3 py-2.5">
+                    {k.nama}
+                    {k.ikut_jadwal === false && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 align-middle">Tanpa jadwal</span>}
+                  </td>
+                  <td className="px-3 py-2.5 text-xs">
+                    {k.divisi ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge color="sky">{k.divisi}</Badge>
+                        {k.bagian && <span className="text-slate-400">{k.bagian}</span>}
+                        {divisiList.some((d) => d.kepala_karyawan_id === k.id && d.nama === k.divisi) && <Badge color="amber">Kepala</Badge>}
+                      </div>
+                    ) : (
+                      <span className="text-slate-600">—</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2.5">
                     <Badge color={k.aktif ? "emerald" : "slate"}>{k.aktif ? "Aktif" : "Nonaktif"}</Badge>
                   </td>
@@ -1175,6 +1206,52 @@ function DataKaryawan({ showToast, role, master, ent }) {
               return (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
                   <Field label="Tanggal masuk"><input type="date" className={inputClass} value={dataDiriFor.tanggal_masuk} onChange={set("tanggal_masuk")} /></Field>
+                  {divisiList.length > 0 ? (
+                    <>
+                      <Field label="Divisi">
+                        <select
+                          className={inputClass}
+                          value={dataDiriFor.divisi}
+                          onChange={(e) => setDataDiriFor((f) => ({ ...f, divisi: e.target.value, bagian: "" }))}
+                        >
+                          <option value="">— tanpa divisi —</option>
+                          {Array.from(new Set([...divisiList.map((d) => d.nama), dataDiriFor.divisi].filter(Boolean))).map((n) => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                      </Field>
+                      {(() => {
+                        const bagianPilihan = divisiList.find((d) => d.nama === dataDiriFor.divisi)?.bagian || [];
+                        return bagianPilihan.length > 0 || dataDiriFor.bagian ? (
+                          <Field label="Bagian">
+                            <select className={inputClass} value={dataDiriFor.bagian} onChange={set("bagian")}>
+                              <option value="">— tanpa bagian —</option>
+                              {Array.from(new Set([...bagianPilihan, dataDiriFor.bagian].filter(Boolean))).map((n) => <option key={n} value={n}>{n}</option>)}
+                            </select>
+                          </Field>
+                        ) : null;
+                      })()}
+                    </>
+                  ) : (
+                    <Field label="Divisi">
+                      <input
+                        className={inputClass}
+                        list="daftar-divisi-karyawan"
+                        placeholder="mis. Gudang, Packing, Kasir"
+                        value={dataDiriFor.divisi}
+                        onChange={set("divisi")}
+                      />
+                      <datalist id="daftar-divisi-karyawan">
+                        {divisiTersedia.map((d) => <option key={d} value={d} />)}
+                      </datalist>
+                    </Field>
+                  )}
+                  <label className="sm:col-span-2 flex items-center gap-2 text-sm mb-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={dataDiriFor.ikut_jadwal !== false}
+                      onChange={(e) => setDataDiriFor((f) => ({ ...f, ikut_jadwal: e.target.checked }))}
+                    />
+                    <span>Ikut jadwal kerja <span className="text-xs text-slate-500">(matikan kalau karyawan ini tidak dijadwalkan)</span></span>
+                  </label>
                   <div className="sm:col-span-2">
                     <Field label="Cara bayar gaji">
                       <select className={inputClass} value={dataDiriFor.cara_bayar_gaji} onChange={set("cara_bayar_gaji")}>

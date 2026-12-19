@@ -218,6 +218,7 @@ export async function updateNamaKaryawan(id, namaBaru) {
 export const KOLOM_DATA_DIRI = [
   "tanggal_masuk", "cara_bayar_gaji", "nama_bank", "no_rekening", "atas_nama_rekening",
   "no_hp", "alamat", "kontak_darurat_nama", "kontak_darurat_hp", "catatan_karyawan",
+  "divisi", "bagian", // label pengelompokan karyawan (lihat karyawan_divisi.sql); nanti dipakai untuk jadwal kerja per divisi
 ];
 export async function updateDataDiriKaryawan(id, data) {
   const body = {};
@@ -225,11 +226,13 @@ export async function updateDataDiriKaryawan(id, data) {
     const v = String(data?.[k] ?? "").trim();
     body[k] = v === "" ? null : v; // kolom tanggal tidak boleh string kosong
   });
+  // Boolean: ikut jadwal kerja atau tidak (bawaan ya). Lihat karyawan_ikut_jadwal.sql.
+  if (data && "ikut_jadwal" in data) body.ikut_jadwal = data.ikut_jadwal !== false && data.ikut_jadwal !== "false";
   try {
     return await sb(`karyawan?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(body) });
   } catch (e) {
     if (/column|kolom|PGRST204|42703/i.test(String(e?.message || ""))) {
-      throw new Error("Kolom data diri belum ada di database. Jalankan karyawan_data_diri.sql di Supabase SQL Editor dulu.");
+      throw new Error("Kolom data diri belum ada di database. Jalankan karyawan_data_diri.sql, karyawan_divisi.sql dan karyawan_struktur_divisi.sql dan karyawan_ikut_jadwal.sql di Supabase SQL Editor dulu.");
     }
     throw e;
   }

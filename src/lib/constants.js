@@ -486,6 +486,8 @@ export const NAV = [
       { key: "rekap", label: "Rekap Absensi" },
       { key: "penggajian", label: "Penggajian" },
       { key: "karyawan", label: "Data Karyawan" },
+      { key: "divisi", label: "Struktur Divisi" },
+      { key: "jadwal", label: "Jadwal Kerja" },
       { key: "pengaturan", label: "Pengaturan" },
     ],
   },
@@ -791,6 +793,7 @@ export const GRUP_AKSI = [
       { key: "absensi.edit_manual", label: "Edit absensi manual (Sakit / Izin / Libur)", bawaan: dari("superadmin", "owner") },
       { key: "absensi.edit_nama", label: "Ubah nama data karyawan", bawaan: dari("superadmin", "owner") },
       { key: "absensi.edit_jam", label: "Koreksi jam masuk / pulang absen", bawaan: tak },
+      { key: "absensi.atur_jadwal", label: "Atur jadwal kerja karyawan (shift & libur)", bawaan: dari("superadmin", "owner") },
       { key: "penggajian.ubah", label: "Menyiapkan / menyerahkan / mengubah gaji", bawaan: semuaKecuali("owner", "pemegang_saham") },
     ],
   },
@@ -1173,7 +1176,7 @@ export function allowedSubMenus(role, menuKey) {
     const menusTersimpan = AKSES_ROLE[role]?.menus;
     const penggajianLama = Array.isArray(menusTersimpan) && menusTersimpan.includes("penggajian");
     if (Array.isArray(ov)) return penggajianLama && !ov.includes("penggajian") ? [...ov, "penggajian"] : ov;
-    if (Array.isArray(menusTersimpan) && !penggajianLama) return ["rekap", "karyawan", "pengaturan"];
+    if (Array.isArray(menusTersimpan) && !penggajianLama) return ["rekap", "karyawan", "divisi", "jadwal", "pengaturan"];
     return null;
   }
   if (Array.isArray(ov)) return ov;
