@@ -159,7 +159,8 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
     }
   };
 
-  // Isi otomatis (hanya sel kosong): tiap karyawan tanpa libur dapat 1 hari libur yang disebar merata,
+  // Isi otomatis (hanya sel kosong): tiap karyawan tanpa libur dapat 1 hari libur, berurutan maju dari
+  // hari libur karyawan di atasnya (Selasa -> Rabu -> ... -> Minggu -> Senin) dan tetap disebar merata,
   // lalu hari kerja kosong diisi shift yang paling sering dipakai karyawan itu minggu ini (kalau belum ada: shift pertama).
   const isiOtomatis = () => {
     const reguler = namaShift.filter((n) => !isCadangan(n)); // Full Day tidak pernah diisi otomatis
@@ -168,17 +169,21 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
     const hitungLibur = Array(7).fill(0);
     baris.forEach((k) => tanggal.forEach((t, i) => { if (baru[kunci(k.id, t)] === LIBUR) hitungLibur[i]++; }));
     let n = 0;
+    let berikut = 0; // indeks hari tempat pencarian libur dimulai (0 = Senin)
     baris.forEach((k) => {
       if (!tanggal.some((t) => baru[kunci(k.id, t)] === LIBUR)) {
         const kosong = tanggal.map((t, i) => i).filter((i) => !baru[kunci(k.id, tanggal[i])]);
-        const kandidat = kosong.length ? kosong : [];
-        if (kandidat.length) {
-          const hari = kandidat.reduce((a, b) => (hitungLibur[b] < hitungLibur[a] ? b : a), kandidat[0]);
+        if (kosong.length) {
+          // Urutkan mulai dari "berikut", lalu pilih hari pertama yang liburnya paling sedikit.
+          const urut = [...kosong].sort((x, y) => ((x - berikut + 7) % 7) - ((y - berikut + 7) % 7));
+          const hari = urut.reduce((x, y) => (hitungLibur[y] < hitungLibur[x] ? y : x));
           baru[kunci(k.id, tanggal[hari])] = LIBUR;
           hitungLibur[hari]++;
           n++;
         }
       }
+      const liburDia = tanggal.findIndex((t) => baru[kunci(k.id, t)] === LIBUR);
+      if (liburDia >= 0) berikut = (liburDia + 1) % 7;
       const pakai = {};
       tanggal.forEach((t) => { const v = baru[kunci(k.id, t)]; if (v && v !== LIBUR && reguler.includes(v)) pakai[v] = (pakai[v] || 0) + 1; });
       const utama = Object.entries(pakai).sort((a, b) => b[1] - a[1])[0]?.[0] || reguler[0];
