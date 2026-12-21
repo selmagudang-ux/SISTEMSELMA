@@ -1,14 +1,17 @@
 // =========================================================
 // ISI OTOMATIS JADWAL KERJA — hanya mengisi sel yang masih kosong.
-// Aturan tim ada di ATURAN; ubah di sini kalau orang/divisinya berganti.
-// Divisi dicocokkan dari potongan namanya, orang dicocokkan dari awal salah satu kata namanya ("isti" cocok dengan "Istiyanah").
+// Aturan tim ada di ATURAN. Bagian/divisi dicocokkan dari potongan namanya,
+// orang dicocokkan dari awal salah satu kata namanya.
 // =========================================================
 export const ATURAN = {
-  divisiSelaluPagi: "gudang",
-  divisiWajibAdaSiang: "offline",
-  salingBackup: ["nurul", "isti"], // beda shift, tidak libur bersamaan; satu libur -> satunya Full Day
-  jikaPagiMakaSiang: ["jaya", "desta"], // Jaya pagi -> Desta siang
-  bedaShift: ["desta", "sapna"], // tidak pernah satu shift
+  // Satu libur -> rekannya Full Day. Saat sama-sama masuk, beda shift.
+  backup: { label: "admin", kunci: ["admin"] },
+  // Anggota tiap kelompok dibagi ke pagi dan siang.
+  bedaShift: [
+    { label: "checker & packing", kunci: ["checker", "packing"] },
+    { label: "toko offline", kunci: ["offline"] },
+  ],
+  pasanganBedaShift: ["desta", "jaya"],
 };
 
 const HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
@@ -27,15 +30,14 @@ export function isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIB
   const set = (o, i, v) => { baru[k(o, i)] = v; otomatis.add(k(o, i)); terisi++; };
 
   const kata = (o) => kecil(o.nama).split(/\s+/);
-  // Kata yang sama persis didahulukan, baru yang berawalan nama itu.
   const cari = (nama) => baris.find((o) => kata(o).includes(nama)) || baris.find((o) => kata(o).some((w) => w.startsWith(nama)));
-  const diDivisi = (o, d) => kecil(o.divisi).includes(d);
-  const [a, b] = ATURAN.salingBackup.map(cari);
-  const [jaya, desta] = ATURAN.jikaPagiMakaSiang.map(cari);
-  const sapna = cari(ATURAN.bedaShift[1]);
-  const offline = baris.filter((o) => diDivisi(o, ATURAN.divisiWajibAdaSiang));
+  // Anggota kelompok: dilihat dari bagian atau divisinya.
+  const anggota = (g) => baris.filter((o) => g.kunci.some((x) => kecil(o.bagian).includes(x) || kecil(o.divisi).includes(x)));
+  const admin = anggota(ATURAN.backup);
+  const kelompok = [{ label: ATURAN.backup.label, orang: admin }, ...ATURAN.bedaShift.map((g) => ({ label: g.label, orang: anggota(g) }))];
+  const [p, q] = ATURAN.pasanganBedaShift.map(cari);
 
-  // 1) Libur: maju berurutan dari orang di atasnya, disebar merata, hindari bentrok.
+  // 1) Libur: maju berurutan dari orang di atasnya, disebar merata, satu kelompok jangan libur semua.
   const hitung = Array(7).fill(0);
   baris.forEach((o) => tanggal.forEach((_, i) => { if (ambil(o, i) === LIBUR) hitung[i]++; }));
   let berikut = 0;
@@ -43,10 +45,9 @@ export function isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIB
     if (!tanggal.some((_, i) => ambil(o, i) === LIBUR)) {
       const kosong = [0, 1, 2, 3, 4, 5, 6].filter((i) => !ambil(o, i));
       const aman = kosong.filter((i) => {
-        if (a && b && (o === a || o === b) && ambil(o === a ? b : a, i) === LIBUR) return false;
-        // jangan sampai seluruh offline store libur di hari yang sama
-        if (offline.length > 1 && offline.includes(o) && offline.every((x) => x === o || ambil(x, i) === LIBUR)) return false;
-        return true;
+        // admin: cukup satu orang yang libur per hari
+        if (admin.includes(o) && admin.some((x) => x !== o && ambil(x, i) === LIBUR)) return false;
+        return !kelompok.some((g) => g.orang.length > 1 && g.orang.includes(o) && g.orang.every((x) => x === o || ambil(x, i) === LIBUR));
       });
       const pilihan = (aman.length ? aman : kosong).sort((x, y) => ((x - berikut + 7) % 7) - ((y - berikut + 7) % 7));
       if (pilihan.length) {
@@ -66,57 +67,40 @@ export function isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIB
     return Object.entries(n).sort((x, y) => y[1] - x[1])[0]?.[0];
   };
   const lawan = (v) => (v === SIANG ? PAGI : SIANG);
-  const khusus = [...(a && b ? [a, b] : []), jaya, desta, sapna].filter(Boolean);
+  const shiftBiasa = (v) => v === PAGI || v === SIANG;
 
   for (let i = 0; i < 7; i++) {
     const isi = (o, v) => { if (o && !ambil(o, i)) set(o, i, v); };
-    // 2) Gudang selalu pagi.
-    baris.filter((o) => diDivisi(o, ATURAN.divisiSelaluPagi)).forEach((o) => isi(o, PAGI));
-    // 3) Saling backup: satu libur, satunya Full Day.
-    if (a && b) {
-      if (ambil(a, i) === LIBUR && ambil(b, i) !== LIBUR) isi(b, fullDay);
-      if (ambil(b, i) === LIBUR && ambil(a, i) !== LIBUR) isi(a, fullDay);
-      // Sama-sama masuk: satu pagi, satu siang.
-      const vb = ambil(b, i);
-      isi(a, vb === PAGI || vb === SIANG ? lawan(vb) : utama(a) || (utama(b) ? lawan(utama(b)) : PAGI));
-      isi(b, lawan(ambil(a, i)));
+    // 2) Admin: ada yang libur -> yang masuk Full Day.
+    if (admin.some((o) => ambil(o, i) === LIBUR)) admin.forEach((o) => isi(o, fullDay));
+    // 3) Pasangan beda shift.
+    if (p && q) {
+      if (!ambil(p, i)) isi(p, shiftBiasa(ambil(q, i)) ? lawan(ambil(q, i)) : utama(p) || PAGI);
+      if (!ambil(q, i)) isi(q, shiftBiasa(ambil(p, i)) ? lawan(ambil(p, i)) : utama(q) || PAGI);
     }
-    // 4) Jaya, Desta, Sapna.
-    if (jaya && !ambil(jaya, i)) isi(jaya, ambil(desta, i) === PAGI ? SIANG : utama(jaya) || PAGI);
-    if (desta && !ambil(desta, i)) {
-      const s = ambil(sapna, i);
-      let v = utama(desta) || SIANG;
-      if (ambil(jaya, i) === PAGI) v = SIANG;
-      else if (s === PAGI || s === SIANG) v = lawan(s);
-      else if (ambil(jaya, i) === SIANG) v = PAGI;
-      isi(desta, v);
-    }
-    if (sapna && !ambil(sapna, i)) {
-      const d = ambil(desta, i);
-      isi(sapna, d === PAGI || d === SIANG ? lawan(d) : utama(sapna) || PAGI);
-    }
-    // 5) Sisanya pakai shift yang biasa dipakai.
-    baris.filter((o) => !khusus.includes(o)).forEach((o) => isi(o, utama(o) || PAGI));
-    // 6) Offline store harus ada yang siang (Full Day ikut dihitung).
-    if (offline.length && !offline.some((o) => [SIANG, fullDay].includes(ambil(o, i)))) {
-      const ganti = [...offline]
-        .sort((x, y) => khusus.includes(x) - khusus.includes(y))
-        .find((o) => otomatis.has(k(o, i)) && ambil(o, i) !== LIBUR && !(o === desta && ambil(jaya, i) === SIANG));
-      if (ganti) baru[k(ganti, i)] = SIANG;
-    }
+    // 4) Tiap kelompok dibagi: isi shift yang orangnya paling sedikit.
+    kelompok.forEach(({ orang }) => {
+      orang.forEach((o) => {
+        const pagi = orang.filter((x) => ambil(x, i) === PAGI).length;
+        const siang = orang.filter((x) => ambil(x, i) === SIANG).length;
+        isi(o, pagi === siang ? utama(o) || PAGI : pagi < siang ? PAGI : SIANG);
+      });
+    });
+    // 5) Lainnya pakai shift yang biasa dipakai.
+    baris.forEach((o) => isi(o, utama(o) || PAGI));
   }
 
   // Cek akhir (termasuk isian manual).
   const catatan = [];
-  const hilang = [...ATURAN.salingBackup, ...ATURAN.jikaPagiMakaSiang, ATURAN.bedaShift[1]].filter((n) => !cari(n));
-  if (hilang.length) catatan.push(`nama tidak ditemukan di tabel: ${hilang.join(", ")}`);
-  const kerja = (v) => v && v !== LIBUR;
+  const kosongnya = kelompok.filter((g) => !g.orang.length).map((g) => g.label);
+  if (kosongnya.length) catatan.push(`bagian tidak ditemukan di tabel: ${kosongnya.join(", ")}`);
   for (let i = 0; i < 7; i++) {
-    if (offline.length && !offline.some((o) => [SIANG, fullDay].includes(ambil(o, i)))) catatan.push(`${HARI[i]}: offline store tidak ada yang siang`);
-    if (a && b && ambil(a, i) === LIBUR && ambil(b, i) === LIBUR) catatan.push(`${HARI[i]}: ${a.nama} dan ${b.nama} libur bersamaan`);
-    if (ambil(jaya, i) === PAGI && kerja(ambil(desta, i)) && ambil(desta, i) !== SIANG) catatan.push(`${HARI[i]}: ${jaya.nama} pagi tapi ${desta.nama} tidak siang`);
-    if (a && b && kerja(ambil(a, i)) && ambil(a, i) === ambil(b, i)) catatan.push(`${HARI[i]}: ${a.nama} dan ${b.nama} satu shift`);
-    if (desta && sapna && kerja(ambil(desta, i)) && ambil(desta, i) === ambil(sapna, i)) catatan.push(`${HARI[i]}: ${desta.nama} dan ${sapna.nama} satu shift`);
+    if (admin.filter((o) => ambil(o, i) === LIBUR).length > 1) catatan.push(`${HARI[i]}: admin libur lebih dari satu`);
+    kelompok.forEach((g) => {
+      const v = g.orang.map((o) => ambil(o, i)).filter((x) => x && x !== LIBUR);
+      if (v.length > 1 && v.every((x) => x === v[0] && x !== fullDay)) catatan.push(`${HARI[i]}: ${g.label} satu shift semua`);
+    });
+    if (p && q && shiftBiasa(ambil(p, i)) && ambil(p, i) === ambil(q, i)) catatan.push(`${HARI[i]}: ${p.nama} dan ${q.nama} satu shift`);
   }
   return { baru, terisi, catatan };
 }
