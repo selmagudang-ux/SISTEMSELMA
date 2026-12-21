@@ -127,7 +127,7 @@ function petaBarangToko() {
 // untuk rentang panjang (mis. setahun di Dashboard).
 export async function muatRekapKasir({ session, dari, sampai, denganItem = true, denganBayar = true, denganShift = false, ringan = false }) {
   const { awal, akhir } = batasIso(dari, sampai);
-  const kolom = ringan ? [T.id, T.waktu, T.status, T.total, T.totalRetur] : [T.id, T.nomor, T.waktu, T.status, T.total, T.totalRetur, T.kasirId, T.kasirNama, T.shiftId];
+  const kolom = ringan ? [T.id, T.waktu, T.status, T.total, T.totalRetur] : [T.id, T.nomor, T.waktu, T.status, T.total, T.totalRetur, T.kasirId, T.kasirNama, T.shiftId, "grosir_pesanan_id"];
   const q = [
     `select=${kolom.join(",")}`,
     `${T.waktu}=gte.${encodeURIComponent(awal)}`,
@@ -222,7 +222,8 @@ export function olahRekap({ transaksi = [], items = [], pembayaran = [], shift =
       status: statusTrx(r),
       total: num(r[T.total]),
       retur: num(r[T.totalRetur]),
-      grosir: !!r._grosir,
+      // Sudah jadi Pesanan Grosir = uangnya tercatat di Keuangan sebagai Grosir, walau barangnya dari Barang Toko.
+      grosir: !!r._grosir || !!r.grosir_pesanan_id,
     });
   }
 
