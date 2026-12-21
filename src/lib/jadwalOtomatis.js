@@ -6,9 +6,10 @@
 export const ATURAN = {
   // Satu libur -> rekannya Full Day. Saat sama-sama masuk, beda shift.
   backup: { label: "admin", kunci: ["admin"] },
-  // Anggota tiap kelompok dibagi ke pagi dan siang.
+  // Anggota tiap kelompok dibagi ke pagi dan siang (dihitung per bagian, tidak digabung).
   bedaShift: [
-    { label: "checker & packing", kunci: ["checker", "packing"] },
+    { label: "checker", kunci: ["checker"] },
+    { label: "packing", kunci: ["packing"] },
     { label: "toko offline", kunci: ["offline"] },
   ],
   pasanganBedaShift: ["desta", "jaya"],
@@ -75,8 +76,13 @@ export function isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIB
     if (admin.some((o) => ambil(o, i) === LIBUR)) admin.forEach((o) => isi(o, fullDay));
     // 3) Pasangan beda shift.
     if (p && q) {
-      if (!ambil(p, i)) isi(p, shiftBiasa(ambil(q, i)) ? lawan(ambil(q, i)) : utama(p) || PAGI);
-      if (!ambil(q, i)) isi(q, shiftBiasa(ambil(p, i)) ? lawan(ambil(p, i)) : utama(q) || PAGI);
+      [[p, q], [q, p]].forEach(([o, lain]) => {
+        if (ambil(o, i)) return;
+        // lawan dari pasangannya; kalau belum terisi, lawan dari rekan sebagiannya
+        const acuan = [lain, ...kelompok.filter((g) => g.orang.includes(o)).flatMap((g) => g.orang)]
+          .map((x) => ambil(x, i)).find(shiftBiasa);
+        isi(o, acuan ? lawan(acuan) : utama(o) || PAGI);
+      });
     }
     // 4) Tiap kelompok dibagi: isi shift yang orangnya paling sedikit.
     kelompok.forEach(({ orang }) => {
