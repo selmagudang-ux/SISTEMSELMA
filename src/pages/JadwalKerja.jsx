@@ -14,6 +14,7 @@ import {
 } from "../lib/absensi";
 import { listDivisi } from "../lib/divisi";
 import { LIBUR, LIBUR_PER_MINGGU, SHIFT_STANDAR, SHIFT_JADWAL_SAJA, isCadangan, listJadwal, simpanJadwal, pasangShiftStandar } from "../lib/jadwal";
+import { isiJadwalOtomatis } from "../lib/jadwalOtomatis";
 
 const hariIni = () => {
   const d = new Date();
@@ -159,38 +160,15 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
     }
   };
 
-  // Isi otomatis (hanya sel kosong): tiap karyawan tanpa libur dapat 1 hari libur, berurutan maju dari
-  // hari libur karyawan di atasnya (Selasa -> Rabu -> ... -> Minggu -> Senin) dan tetap disebar merata,
-  // lalu hari kerja kosong diisi shift yang paling sering dipakai karyawan itu minggu ini (kalau belum ada: shift pertama).
+  // Isi otomatis (hanya sel kosong). Aturannya ada di lib/jadwalOtomatis.js.
   const isiOtomatis = () => {
-    const reguler = namaShift.filter((n) => !isCadangan(n)); // Full Day tidak pernah diisi otomatis
+    const reguler = namaShift.filter((n) => !isCadangan(n));
     if (!reguler.length) return;
-    const baru = { ...draft };
-    const hitungLibur = Array(7).fill(0);
-    baris.forEach((k) => tanggal.forEach((t, i) => { if (baru[kunci(k.id, t)] === LIBUR) hitungLibur[i]++; }));
-    let n = 0;
-    let berikut = 0; // indeks hari tempat pencarian libur dimulai (0 = Senin)
-    baris.forEach((k) => {
-      if (!tanggal.some((t) => baru[kunci(k.id, t)] === LIBUR)) {
-        const kosong = tanggal.map((t, i) => i).filter((i) => !baru[kunci(k.id, tanggal[i])]);
-        if (kosong.length) {
-          // Urutkan mulai dari "berikut", lalu pilih hari pertama yang liburnya paling sedikit.
-          const urut = [...kosong].sort((x, y) => ((x - berikut + 7) % 7) - ((y - berikut + 7) % 7));
-          const hari = urut.reduce((x, y) => (hitungLibur[y] < hitungLibur[x] ? y : x));
-          baru[kunci(k.id, tanggal[hari])] = LIBUR;
-          hitungLibur[hari]++;
-          n++;
-        }
-      }
-      const liburDia = tanggal.findIndex((t) => baru[kunci(k.id, t)] === LIBUR);
-      if (liburDia >= 0) berikut = (liburDia + 1) % 7;
-      const pakai = {};
-      tanggal.forEach((t) => { const v = baru[kunci(k.id, t)]; if (v && v !== LIBUR && reguler.includes(v)) pakai[v] = (pakai[v] || 0) + 1; });
-      const utama = Object.entries(pakai).sort((a, b) => b[1] - a[1])[0]?.[0] || reguler[0];
-      tanggal.forEach((t) => { if (!baru[kunci(k.id, t)]) { baru[kunci(k.id, t)] = utama; n++; } });
-    });
+    const fullDay = opsiShift.find((n) => isCadangan(n)) || SHIFT_JADWAL_SAJA[0].nama;
+    const { baru, terisi, catatan } = isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIBUR });
     setDraft(baru);
-    showToast?.(n ? "Sel kosong sudah diisi otomatis. Periksa lalu tekan Simpan." : "Tidak ada sel kosong untuk diisi.", n ? undefined : "err");
+    if (catatan.length) showToast?.(`Perlu dicek: ${catatan.slice(0, 3).join("; ")}${catatan.length > 3 ? `; +${catatan.length - 3} lagi` : ""}`, "err");
+    else showToast?.(terisi ? "Sel kosong sudah diisi otomatis. Periksa lalu tekan Simpan." : "Tidak ada sel kosong untuk diisi.", terisi ? undefined : "err");
   };
 
   const simpan = async () => {
