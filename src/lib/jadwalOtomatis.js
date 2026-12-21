@@ -1,7 +1,7 @@
 // =========================================================
 // ISI OTOMATIS JADWAL KERJA — hanya mengisi sel yang masih kosong.
 // Aturan tim ada di ATURAN; ubah di sini kalau orang/divisinya berganti.
-// Divisi dicocokkan dari potongan namanya, orang dicocokkan dari salah satu kata namanya.
+// Divisi dicocokkan dari potongan namanya, orang dicocokkan dari awal salah satu kata namanya ("isti" cocok dengan "Istiyanah").
 // =========================================================
 export const ATURAN = {
   divisiSelaluPagi: "gudang",
@@ -26,7 +26,9 @@ export function isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIB
   const otomatis = new Set(); // sel yang diisi fungsi ini (boleh disesuaikan lagi)
   const set = (o, i, v) => { baru[k(o, i)] = v; otomatis.add(k(o, i)); terisi++; };
 
-  const cari = (nama) => baris.find((o) => kecil(o.nama).split(/\s+/).includes(nama));
+  const kata = (o) => kecil(o.nama).split(/\s+/);
+  // Kata yang sama persis didahulukan, baru yang berawalan nama itu.
+  const cari = (nama) => baris.find((o) => kata(o).includes(nama)) || baris.find((o) => kata(o).some((w) => w.startsWith(nama)));
   const diDivisi = (o, d) => kecil(o.divisi).includes(d);
   const [a, b] = ATURAN.salingBackup.map(cari);
   const [jaya, desta] = ATURAN.jikaPagiMakaSiang.map(cari);
@@ -64,7 +66,7 @@ export function isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIB
     return Object.entries(n).sort((x, y) => y[1] - x[1])[0]?.[0];
   };
   const lawan = (v) => (v === SIANG ? PAGI : SIANG);
-  const khusus = [a, b, jaya, desta, sapna].filter(Boolean);
+  const khusus = [...(a && b ? [a, b] : []), jaya, desta, sapna].filter(Boolean);
 
   for (let i = 0; i < 7; i++) {
     const isi = (o, v) => { if (o && !ambil(o, i)) set(o, i, v); };
@@ -106,6 +108,8 @@ export function isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIB
 
   // Cek akhir (termasuk isian manual).
   const catatan = [];
+  const hilang = [...ATURAN.salingBackup, ...ATURAN.jikaPagiMakaSiang, ATURAN.bedaShift[1]].filter((n) => !cari(n));
+  if (hilang.length) catatan.push(`nama tidak ditemukan di tabel: ${hilang.join(", ")}`);
   const kerja = (v) => v && v !== LIBUR;
   for (let i = 0; i < 7; i++) {
     if (offline.length && !offline.some((o) => [SIANG, fullDay].includes(ambil(o, i)))) catatan.push(`${HARI[i]}: offline store tidak ada yang siang`);
