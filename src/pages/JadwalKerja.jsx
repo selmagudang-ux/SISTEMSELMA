@@ -330,7 +330,7 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
                 const nLibur = jumlahLibur(k.id);
                 const terisi = adaIsi(k.id);
                 return (
-                  <FragmentBaris key={k.id} header={idx === 0 || div !== divSebelum ? div || "Tanpa divisi" : null} kolom={tanggal.length + 2}>
+                  <FragmentBaris key={k.id} header={idx === 0 || div !== divSebelum ? div || "Tanpa divisi" : null} jarak={idx > 0} kolom={tanggal.length + 2}>
                     <tr className="border-t border-slate-800/70">
                       <td className="px-3 py-2">
                         <div className="font-medium text-sm flex items-center gap-1.5">
@@ -388,11 +388,17 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
 }
 
 // Baris judul divisi + baris karyawan dalam satu pembungkus (tbody boleh berisi fragmen).
-function FragmentBaris({ header, kolom, children }) {
+function FragmentBaris({ header, jarak, kolom, children }) {
   return (
     <>
+      {/* Jarak pemisah antar divisi. */}
+      {header && jarak && (
+        <tr aria-hidden="true">
+          <td colSpan={kolom} className="h-5 p-0 border-t-2 border-slate-700" />
+        </tr>
+      )}
       {header && (
-        <tr className="bg-slate-900/40">
+        <tr className="bg-slate-900/40 border-t border-slate-700">
           <td colSpan={kolom} className="px-3 py-1.5 text-[11px] uppercase tracking-wide text-slate-400 font-semibold">{header}</td>
         </tr>
       )}

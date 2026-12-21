@@ -54,13 +54,14 @@ export async function buatPngJadwal({ kop = {}, tanggal, grup, legenda = [], lab
   const COL_HARI = 118;
   const ROW = 38;
   const ROW_GRUP = 28;
+  const JARAK_GRUP = 16; // pemisah antar divisi
   const HEAD = 48;
   const W = M * 2 + COL_NAMA + COL_HARI * 7;
 
   const logo = kop.logo ? await muatGambar(kop.logo) : null;
   const alamat = kop.alamat || [];
   const hKop = Math.max(logo ? 70 : 0, 30 + alamat.length * 16 + (kop.telepon ? 16 : 0));
-  const hTabel = HEAD + grup.reduce((n, g) => n + ROW_GRUP + g.rows.length * ROW, 0);
+  const hTabel = HEAD + grup.reduce((n, g) => n + ROW_GRUP + g.rows.length * ROW, 0) + Math.max(0, grup.length - 1) * JARAK_GRUP;
   const H = M + hKop + 14 + 74 + hTabel + 16 + 36 + 30 + M;
 
   const c = document.createElement("canvas");
@@ -120,7 +121,8 @@ export async function buatPngJadwal({ kop = {}, tanggal, grup, legenda = [], lab
   y += HEAD;
 
   // ---- Isi
-  grup.forEach((g) => {
+  grup.forEach((g, gi) => {
+    if (gi > 0) y += JARAK_GRUP;
     ctx.fillStyle = "#E5E7EB";
     ctx.fillRect(M, y, W - 2 * M, ROW_GRUP);
     ctx.fillStyle = "#374151";
