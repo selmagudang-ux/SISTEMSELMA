@@ -108,6 +108,9 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
           // per bagian dulu (urutan bagian sesuai Struktur Divisi), baru kepala di dalam bagiannya, lalu nama.
           const bi = (k) => { const i = (dv(k)?.bagian || []).indexOf(String(k.bagian || "").trim()); return i < 0 ? 999 : i; };
           if (bi(a) !== bi(b)) return bi(a) - bi(b);
+          const na = String(a.bagian || "").trim();
+          const nb = String(b.bagian || "").trim();
+          if (na !== nb) return na.localeCompare(nb, "id"); // bagian yang sama tetap berkumpul
           const kepA = dv(a)?.kepala_karyawan_id === a.id ? 0 : 1;
           const kepB = dv(b)?.kepala_karyawan_id === b.id ? 0 : 1;
           return kepA - kepB || a.nama.localeCompare(b.nama, "id");
@@ -328,9 +331,13 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
                 const div = String(k.divisi || "").trim();
                 const divSebelum = idx > 0 ? String(baris[idx - 1].divisi || "").trim() : null;
                 const nLibur = jumlahLibur(k.id);
+                const divBaru = idx === 0 || div !== divSebelum;
+                const bag = String(k.bagian || "").trim();
+                const bagSebelum = divBaru ? "" : String(baris[idx - 1].bagian || "").trim();
+                const subJudul = bag !== bagSebelum ? bag || "Tanpa bagian" : null;
                 const terisi = adaIsi(k.id);
                 return (
-                  <FragmentBaris key={k.id} header={idx === 0 || div !== divSebelum ? div || "Tanpa divisi" : null} jarak={idx > 0} kolom={tanggal.length + 2}>
+                  <FragmentBaris key={k.id} header={divBaru ? div || "Tanpa divisi" : null} jarak={idx > 0} sub={subJudul} subJarak={!divBaru} kolom={tanggal.length + 2}>
                     <tr className="border-t border-slate-800/70">
                       <td className="px-3 py-2">
                         <div className="font-medium text-sm flex items-center gap-1.5">
@@ -388,7 +395,7 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
 }
 
 // Baris judul divisi + baris karyawan dalam satu pembungkus (tbody boleh berisi fragmen).
-function FragmentBaris({ header, jarak, kolom, children }) {
+function FragmentBaris({ header, jarak, sub, subJarak, kolom, children }) {
   return (
     <>
       {/* Jarak pemisah antar divisi. */}
@@ -400,6 +407,17 @@ function FragmentBaris({ header, jarak, kolom, children }) {
       {header && (
         <tr className="bg-slate-900/40 border-t border-slate-700">
           <td colSpan={kolom} className="px-3 py-1.5 text-[11px] uppercase tracking-wide text-slate-400 font-semibold">{header}</td>
+        </tr>
+      )}
+      {/* Pemisah antar bagian di dalam satu divisi. */}
+      {sub && subJarak && (
+        <tr aria-hidden="true">
+          <td colSpan={kolom} className="h-2.5 p-0 border-t border-slate-700" />
+        </tr>
+      )}
+      {sub && (
+        <tr className="border-t border-slate-800/70">
+          <td colSpan={kolom} className="px-3 py-1 text-[11px] text-sky-400 font-medium">{sub}</td>
         </tr>
       )}
       {children}

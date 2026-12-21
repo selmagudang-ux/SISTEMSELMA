@@ -55,13 +55,19 @@ export async function buatPngJadwal({ kop = {}, tanggal, grup, legenda = [], lab
   const ROW = 38;
   const ROW_GRUP = 28;
   const JARAK_GRUP = 16; // pemisah antar divisi
+  const ROW_BAGIAN = 22;
+  const JARAK_BAGIAN = 8; // pemisah antar bagian di dalam divisi
+  // Tinggi sub-judul bagian sebelum baris ke-i.
+  const bagianBaru = (rows, i) => (rows[i].bagian || "") !== (i ? rows[i - 1].bagian || "" : "");
+  const tinggiBagian = (rows) =>
+    rows.reduce((n, _, i) => n + (bagianBaru(rows, i) ? ROW_BAGIAN + (i ? JARAK_BAGIAN : 0) : 0), 0);
   const HEAD = 48;
   const W = M * 2 + COL_NAMA + COL_HARI * 7;
 
   const logo = kop.logo ? await muatGambar(kop.logo) : null;
   const alamat = kop.alamat || [];
   const hKop = Math.max(logo ? 70 : 0, 30 + alamat.length * 16 + (kop.telepon ? 16 : 0));
-  const hTabel = HEAD + grup.reduce((n, g) => n + ROW_GRUP + g.rows.length * ROW, 0) + Math.max(0, grup.length - 1) * JARAK_GRUP;
+  const hTabel = HEAD + grup.reduce((n, g) => n + ROW_GRUP + g.rows.length * ROW + tinggiBagian(g.rows), 0) + Math.max(0, grup.length - 1) * JARAK_GRUP;
   const H = M + hKop + 14 + 74 + hTabel + 16 + 36 + 30 + M;
 
   const c = document.createElement("canvas");
@@ -132,6 +138,16 @@ export async function buatPngJadwal({ kop = {}, tanggal, grup, legenda = [], lab
     y += ROW_GRUP;
 
     g.rows.forEach((r, idx) => {
+      if (bagianBaru(g.rows, idx)) {
+        if (idx) y += JARAK_BAGIAN;
+        ctx.fillStyle = "#F3F4F6";
+        ctx.fillRect(M, y, W - 2 * M, ROW_BAGIAN);
+        ctx.fillStyle = "#0369A1";
+        ctx.textAlign = "left";
+        ctx.font = `600 11px ${FONT}`;
+        ctx.fillText(r.bagian || "Tanpa bagian", M + 12, y + ROW_BAGIAN / 2);
+        y += ROW_BAGIAN;
+      }
       ctx.fillStyle = idx % 2 ? "#F9FAFB" : "#FFFFFF";
       ctx.fillRect(M, y, W - 2 * M, ROW);
       ctx.strokeStyle = "#E5E7EB";
