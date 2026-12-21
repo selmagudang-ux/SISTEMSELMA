@@ -716,6 +716,12 @@ export function rumusHargaEntitas(setList, kode, settings) {
   return hasil;
 }
 
+// Harga grosir langsung dari HPP yang sudah tersimpan (rumus yang sama dengan calcHarga).
+export function grosirDariHpp(hpp, settings) {
+  const r = rumusHargaEntitas(profilTerdaftar.set, entitasSesi(), settings);
+  return Math.round(((Number(hpp) || 0) * r.grosir_x) / r.round_to) * r.round_to;
+}
+
 export function calcHarga(hargaAsli, settings) {
   const r = rumusHargaEntitas(profilTerdaftar.set, entitasSesi(), settings);
   const round = (n) => Math.round(n / r.round_to) * r.round_to;

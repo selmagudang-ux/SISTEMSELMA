@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Check, FileDown, FileUp, AlertCircle } from "lucide-react";
-import { sb, fmtRp } from "../../lib/api";
+import { sb, fmtRp, grosirDariHpp } from "../../lib/api";
 import { downloadXlsx } from "../../lib/exportData";
 import { Kerangka, Galat, pesanError, inp } from "./BarangToko";
 
@@ -8,7 +8,7 @@ import { Kerangka, Galat, pesanError, inp } from "./BarangToko";
 // ATUR HARGA GROSIR MASSAL — Barang Toko (master_toko.harga_grosir)
 // Dua cara, hasilnya selalu ditampilkan dulu (pratinjau) sebelum disimpan:
 //  1) RUMUS : barang yang sedang tampil di daftar (ikut pencarian / filter / kategori) dihitung otomatis
-//             dari harga jual — potong % atau potong Rp, dengan pembulatan. Bisa hanya mengisi yang masih
+//             dari HPP (rumus harga PT), atau dari harga jual — potong % atau potong Rp, dengan pembulatan. Bisa hanya mengisi yang masih
 //             kosong, atau menimpa yang sudah ada. Bisa juga mengosongkan harga grosir.
 //  2) EXCEL : unduh daftar barang (kolom Harga Grosir sudah ada), isi/ubah di Excel, upload lagi.
 //             Kunci pencocokan = Kode toko (kalau kosong: Barcode). Sel Harga Grosir kosong = tidak diubah,
@@ -61,7 +61,11 @@ const BULAT = [
 export default function HargaGrosirMassal({ daftar, semua, onSelesai, onClose }) {
   const [mode, setMode] = useState("rumus"); // "rumus" | "excel"
   // rumus
-  const [tipe, setTipe] = useState("persen"); // persen | nominal | kosongkan
+  const [tipe, setTipe] = useState("hpp"); // hpp | persen | nominal | kosongkan
+  const [settings, setSettings] = useState(null); // tabel settings (pembulatan bawaan) untuk rumus HPP
+  useEffect(() => {
+    sb("settings?select=*").then((s) => setSettings(s?.[0] || {})).catch((e) => setError(pesanError(e)));
+  }, []);
   const [nilai, setNilai] = useState("");
   const [bulat, setBulat] = useState(500);
   const [timpa, setTimpa] = useState(false); // false = hanya yang grosirnya masih kosong
@@ -77,7 +81,8 @@ export default function HargaGrosirMassal({ daftar, semua, onSelesai, onClose })
   // ---------- rencana (pratinjau) ----------
   const rencanaRumus = useMemo(() => {
     const n = Number(String(nilai).replace(",", "."));
-    if (tipe !== "kosongkan" && !(n > 0)) return [];
+    if (tipe === "hpp" && !settings) return [];
+    if ((tipe === "persen" || tipe === "nominal") && !(n > 0)) return [];
     return daftar.map((r) => {
       const jual = Number(r.harga_jual) || 0;
       const lama = Number(r.harga_grosir) > 0 ? Number(r.harga_grosir) : null;
@@ -88,15 +93,18 @@ export default function HargaGrosirMassal({ daftar, semua, onSelesai, onClose })
       }
       if (lama !== null && !timpa) return { ...dasar, baru: lama, status: "lewati", pesan: "Sudah punya grosir" };
       if (!(jual > 0)) return { ...dasar, baru: null, status: "salah", pesan: "Harga jual 0" };
-      let baru = tipe === "persen" ? jual * (1 - n / 100) : jual - n;
-      baru = Math.round(baru / bulat) * bulat;
+      if (tipe === "hpp" && !(dasar.hpp > 0)) return { ...dasar, baru: null, status: "salah", pesan: "HPP belum diisi" };
+      const baru =
+        tipe === "hpp"
+          ? grosirDariHpp(dasar.hpp, settings)
+          : Math.round((tipe === "persen" ? jual * (1 - n / 100) : jual - n) / bulat) * bulat;
       if (!(baru > 0)) return { ...dasar, baru, status: "salah", pesan: "Hasil 0 atau minus" };
       if (baru >= jual) return { ...dasar, baru, status: "salah", pesan: "Tidak lebih kecil dari harga jual" };
       if (lewatiHpp && dasar.hpp > 0 && baru < dasar.hpp) return { ...dasar, baru, status: "salah", pesan: "Di bawah HPP" };
       if (baru === lama) return { ...dasar, baru, status: "lewati", pesan: "Sama dengan harga sekarang" };
       return { ...dasar, baru, status: "ok", pesan: baru < dasar.hpp && dasar.hpp > 0 ? "Siap (di bawah HPP!)" : "Siap" };
     });
-  }, [daftar, tipe, nilai, bulat, timpa, lewatiHpp]);
+  }, [daftar, tipe, nilai, bulat, timpa, lewatiHpp, settings]);
 
   const rencanaExcel = useMemo(() => {
     if (!barisFile) return [];
@@ -242,8 +250,8 @@ export default function HargaGrosirMassal({ daftar, semua, onSelesai, onClose })
             Berlaku untuk <b className="text-slate-200">{daftar.length.toLocaleString("id-ID")} barang yang sedang tampil</b> di daftar
             {daftar.length !== semua.length ? ` (dari total ${semua.length.toLocaleString("id-ID")})` : ""}. Mau satu kategori saja? Pilih kategorinya dulu di daftar, lalu buka layar ini lagi.
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {[["persen", "Potong %"], ["nominal", "Potong Rp"], ["kosongkan", "Kosongkan"]].map(([k, label]) => (
+          <div className="grid grid-cols-4 gap-2">
+            {[["hpp", "Rumus HPP"], ["persen", "Potong %"], ["nominal", "Potong Rp"], ["kosongkan", "Kosongkan"]].map(([k, label]) => (
               <button
                 key={k}
                 type="button"
@@ -254,7 +262,16 @@ export default function HargaGrosirMassal({ daftar, semua, onSelesai, onClose })
               </button>
             ))}
           </div>
-          {tipe !== "kosongkan" && (
+          {tipe === "hpp" && (
+            <>
+              <div className="text-xs text-slate-400">Harga grosir = HPP × pengali grosir, sesuai Pengaturan per Perusahaan.</div>
+              <label className="flex items-center gap-2 text-xs text-slate-300">
+                <input type="checkbox" checked={timpa} onChange={(e) => setTimpa(e.target.checked)} />
+                Timpa juga barang yang sudah punya harga grosir (kalau tidak, hanya yang masih kosong)
+              </label>
+            </>
+          )}
+          {(tipe === "persen" || tipe === "nominal") && (
             <>
               <div className="grid grid-cols-2 gap-2">
                 <div>
