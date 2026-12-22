@@ -5485,7 +5485,10 @@ export default function ModalRouter({
               if (i === 0) {
                 await sb(`items?id=eq.${modal.item.id}`, {
                   method: "PATCH",
-                  body: JSON.stringify({ sku, stage: "rak", jumlah: row.jumlah, stage_setelah_rak: stageSetelahRak }),
+                  // jumlah_rusak dikosongkan: item ini sekarang hanya bagian ukuran pertama, sedangkan seluruh qty rusak
+                  // asal dicatat di tabel barang_rusak (di bawah). Kalau tidak dikosongkan, rusak > jumlah dan ekspor
+                  // Jubelio menghitung qty masuk 0 / kurang.
+                  body: JSON.stringify({ sku, stage: "rak", jumlah: row.jumlah, jumlah_rusak: 0, stage_setelah_rak: stageSetelahRak }),
                 });
                 // Qty rusak (kalau ada) tidak dipecah per ukuran — dicatat
                 // total sebagai satu baris ke menu "Rusak", ditautkan ke SKU
