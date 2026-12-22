@@ -1,8 +1,8 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Plus, Search, Trash2, ArrowRight, HandHelping, Send, XCircle, Ban } from "lucide-react";
 import { Badge, EmptyState, ModalShell, Field, inputClass } from "../components/ui";
-import { sb } from "../lib/api";
-import { fiturMatiEntitas } from "../lib/constants";
+import { sb, bacaPerEntitas, kodeHoldingSaatIni } from "../lib/api";
+import { fiturMatiEntitas, bisa } from "../lib/constants";
 
 // =========================================================
 // PERMINTAAN STOK ANTAR ENTITAS (tampil sebagai tab di pages/TransferEntitas.jsx)
@@ -43,10 +43,22 @@ export function kodePermintaan() {
   return `REQ-${tgl}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
 }
 
+// ---- Validasi Pusat (permintaan antar cabang) ----
+// Cabang meminta ke cabang lain -> divalidasi Pusat dulu, baru masuk ke cabang yang dimintai.
+// Kalau salah satu pihaknya Pusat, tidak perlu validasi. SQL: 20261222_validasi_pusat_permintaan.sql.
+export const menungguPusat = (p) => p.status === "menunggu" && !!p.perlu_pusat && !p.pusat_disetujui_at;
+// Belum (atau tidak pernah) lolos Pusat -> tidak ditampilkan ke cabang yang dimintai.
+export const tertahanPusat = (p) => !!p.perlu_pusat && !p.pusat_disetujui_at;
+export const bolehValidasiPusat = (role, entSaya) =>
+  role === "superappa" || (entSaya === kodeHoldingSaatIni() && bisa(role, "stok.validasi_minta"));
+export const perluTindakanPermintaan = (p, entSaya, role) =>
+  menungguPusat(p) ? bolehValidasiPusat(role, entSaya) : p.status === "menunggu" && p.entitas_pemberi === entSaya;
+
 // Status tampilan: permintaan yang sudah "diproses" mengikuti status transfernya.
 export function statusPermintaan(p, transfers) {
+  if (menungguPusat(p)) return { label: "Menunggu validasi Pusat", color: "amber", akhir: false };
   if (p.status === "menunggu") return { label: "Menunggu persetujuan", color: "amber", akhir: false };
-  if (p.status === "ditolak") return { label: "Ditolak", color: "red", akhir: true };
+  if (p.status === "ditolak") return { label: tertahanPusat(p) ? "Ditolak Pusat" : "Ditolak", color: "red", akhir: true };
   if (p.status === "dibatalkan") return { label: "Dibatalkan", color: "slate", akhir: true };
   const t = (transfers || []).find((x) => String(x.id) === String(p.transfer_id));
   if (!t) return { label: "Disetujui — barang dikirim", color: "sky", akhir: false };
@@ -58,7 +70,9 @@ export function statusPermintaan(p, transfers) {
 
 // Isi baris permintaan_stok yang dikirim ke database (dipakai tab Permintaan Stok dan tombol "Minta ke Pusat" di Stok Menipis).
 function bodyPermintaan({ entSaya, pemberi, daftar, catatan, session }) {
+  const pusat = kodeHoldingSaatIni();
   return {
+    ...(pusat && entSaya !== pusat && pemberi !== pusat ? { perlu_pusat: true } : {}),
     kode: kodePermintaan(),
     entitas_peminta: entSaya,
     entitas_pemberi: pemberi,
@@ -71,6 +85,60 @@ function bodyPermintaan({ entSaya, pemberi, daftar, catatan, session }) {
     dibuat_oleh: session?.username || null,
     dibuat_oleh_nama: session?.nama || session?.username || null,
   };
+}
+
+// Stok milik entitas yang DIMINTAI, hanya angka stok (tanpa HPP/harga) supaya peminta tahu barangnya ada.
+// Barang dagangan dibaca dari sku_stok untuk SKU yang sedang tampil saja; barang habis pakai dicocokkan
+// lewat NAMA (sama seperti alur transfer). Hasil: fungsi (src, hp) -> angka, undefined (memuat), null (gagal).
+function useStokPemberi(pemberi, daftarSku, perluHP) {
+  const [dataSku, setDataSku] = useState({ pemberi: "", peta: {} });
+  const [dataHP, setDataHP] = useState({ pemberi: "", rows: null });
+  const kunciSku = JSON.stringify([...new Set(daftarSku)].sort());
+
+  useEffect(() => {
+    const daftar = JSON.parse(kunciSku);
+    if (!pemberi || !daftar.length) return;
+    let batal = false;
+    const simpan = (nilai) =>
+      !batal && setDataSku((d) => ({ pemberi, peta: { ...(d.pemberi === pemberi ? d.peta : {}), ...nilai } }));
+    const kutip = (v) => `"${String(v).replace(/"/g, '\\"')}"`;
+    sb(`sku_stok?entitas=eq.${encodeURIComponent(pemberi)}&sku=in.(${encodeURIComponent(daftar.map(kutip).join(","))})&select=sku,stok`)
+      .then((rows) => {
+        const ada = new Map((rows || []).map((r) => [r.sku, Number(r.stok) || 0]));
+        simpan(Object.fromEntries(daftar.map((k) => [k, ada.get(k) || 0])));
+      })
+      .catch(() => simpan(Object.fromEntries(daftar.map((k) => [k, null]))));
+    return () => {
+      batal = true;
+    };
+  }, [pemberi, kunciSku]);
+
+  useEffect(() => {
+    if (!pemberi || !perluHP) return;
+    let batal = false;
+    bacaPerEntitas(pemberi, () => sb("perlengkapan_stok?select=id,nama,stok&limit=1000"))
+      .then((rows) => !batal && setDataHP({ pemberi, rows: rows || [] }))
+      .catch(() => !batal && setDataHP({ pemberi, rows: false }));
+    return () => {
+      batal = true;
+    };
+  }, [pemberi, perluHP]);
+
+  return (src, hp) => {
+    if (!hp) return dataSku.pemberi === pemberi ? dataSku.peta[src.sku] : undefined;
+    if (dataHP.pemberi !== pemberi || dataHP.rows === null) return undefined;
+    if (dataHP.rows === false) return null;
+    const k = (n) => String(n || "").trim().toLowerCase();
+    return Number(dataHP.rows.find((r) => k(r.nama) === k(src.nama))?.stok) || 0;
+  };
+}
+
+function StokPemberi({ nama, nilai, satuan }) {
+  return (
+    <span className={nilai > 0 ? "text-emerald-400" : "text-amber-400"}>
+      stok di {nama}: {nilai === undefined ? "…" : nilai === null ? "gagal dimuat" : `${fmtQty(nilai)}${satuan ? ` ${satuan}` : ""}`}
+    </span>
+  );
 }
 
 // Dipakai dari Stok > Stok Menipis (akun cabang): form Minta Barang yang sudah terisi SKU-nya dan tujuan Pusat,
@@ -111,7 +179,8 @@ export default function PermintaanStok({
   const [filter, setFilter] = useState("perlu");
   const [modal, setModal] = useState(null); // {jenis:"minta"} | {jenis:"tolak", p}
 
-  const perluTindakan = (p) => p.status === "menunggu" && p.entitas_pemberi === entSaya;
+  const perluTindakan = (p) => perluTindakanPermintaan(p, entSaya, session?.role);
+  const bolehValidasi = bolehValidasiPusat(session?.role, entSaya);
   const tampil = rows.filter((p) =>
     filter === "perlu"
       ? perluTindakan(p)
@@ -126,7 +195,21 @@ export default function PermintaanStok({
   const minta = (pemberi, daftar, catatan) =>
     jalankan(async () => {
       await sb("permintaan_stok", { method: "POST", body: JSON.stringify(bodyPermintaan({ entSaya, pemberi, daftar, catatan, session })) });
-    }, "Permintaan terkirim — menunggu persetujuan " + namaEnt(pemberi));
+    }, bodyPermintaan({ entSaya, pemberi, daftar, catatan, session }).perlu_pusat
+      ? "Permintaan terkirim — menunggu validasi Pusat"
+      : "Permintaan terkirim — menunggu persetujuan " + namaEnt(pemberi));
+
+  // ---------- Pusat: setujui (qty boleh dikurangi, 0 = barang itu dicoret) ----------
+  const validasi = (p, items) =>
+    jalankan(async () => {
+      const klaim = await sb(`permintaan_stok?id=eq.${p.id}&status=eq.menunggu&pusat_disetujui_at=is.null`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          items, pusat_disetujui_at: new Date().toISOString(), pusat_disetujui_oleh: session?.nama || session?.username || null,
+        }),
+      });
+      if (!klaim?.length) throw new Error("Permintaan ini sudah dibatalkan peminta atau diproses. Muat ulang.");
+    }, "Disetujui Pusat — diteruskan ke " + namaEnt(p.entitas_pemberi));
 
   // ---------- Peminta: batalkan (hanya selama masih menunggu) ----------
   const batalkan = (p) =>
@@ -210,6 +293,7 @@ export default function PermintaanStok({
                         <LabelItem it={it} />
                       </span>
                       <span className="text-slate-400 shrink-0 ml-3">
+                        {it.qty_diminta > it.qty ? `(awalnya ${fmtQty(it.qty_diminta)}) ` : ""}
                         {p.status === "diproses" ? `dikirim ${fmtQty(it.qty_dikirim ?? 0)} dari diminta ${fmtQty(it.qty)} ${satuanItem(it)}` : `${fmtQty(it.qty)} ${satuanItem(it)}`}
                       </span>
                     </div>
@@ -221,6 +305,11 @@ export default function PermintaanStok({
                   {p.status === "ditolak" && p.alasan_tolak && (
                     <div className="text-[11px] text-red-300 mt-0.5">
                       Ditolak{p.diproses_oleh_nama ? ` oleh ${p.diproses_oleh_nama}` : ""}: {p.alasan_tolak}
+                    </div>
+                  )}
+                  {p.pusat_disetujui_at && (
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Divalidasi Pusat{p.pusat_disetujui_oleh ? ` oleh ${p.pusat_disetujui_oleh}` : ""} {fmtWaktu(p.pusat_disetujui_at)}
                     </div>
                   )}
                   {p.status === "diproses" && (
@@ -243,7 +332,25 @@ export default function PermintaanStok({
                 )}
                 {p.status === "menunggu" && (
                   <div className="flex flex-wrap gap-2 px-4 py-3 border-t border-slate-800">
-                    {!saya && bisaKirim && (
+                    {menungguPusat(p) && bolehValidasi && (
+                      <>
+                        <button
+                          disabled={proses}
+                          onClick={() => setModal({ jenis: "validasi", p })}
+                          className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40"
+                        >
+                          <Send size={13} /> Validasi & Teruskan
+                        </button>
+                        <button
+                          disabled={proses}
+                          onClick={() => setModal({ jenis: "tolak", p })}
+                          className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md border border-red-500/30 text-red-300 hover:bg-red-500/10 disabled:opacity-40"
+                        >
+                          <XCircle size={13} /> Tolak
+                        </button>
+                      </>
+                    )}
+                    {!menungguPusat(p) && p.entitas_pemberi === entSaya && bisaKirim && (
                       <>
                         <button
                           disabled={proses}
@@ -281,6 +388,15 @@ export default function PermintaanStok({
       {modal?.jenis === "minta" && (
         <FormMinta skuMaster={skuMaster} habisPakai={habisPakai} master={master} entSaya={entSaya} saving={proses} onClose={() => setModal(null)} onSubmit={(...a) => minta(...a).then((ok) => ok && setModal(null))} />
       )}
+      {modal?.jenis === "validasi" && (
+        <FormValidasiPusat
+          p={modal.p}
+          namaEnt={namaEnt}
+          saving={proses}
+          onClose={() => setModal(null)}
+          onSubmit={(items) => validasi(modal.p, items).then((ok) => ok && setModal(null))}
+        />
+      )}
       {modal?.jenis === "tolak" && (
         <FormTolakPermintaan
           p={modal.p}
@@ -291,6 +407,68 @@ export default function PermintaanStok({
         />
       )}
     </div>
+  );
+}
+
+function FormValidasiPusat({ p, namaEnt, saving, onClose, onSubmit }) {
+  const [qty, setQty] = useState(() => (p.items || []).map((it) => Number(it.qty) || 0));
+  const skus = (p.items || []).filter((it) => !adalahHP(it)).map((it) => it.sku);
+  const adaHP = (p.items || []).some(adalahHP);
+  const stokAsal = useStokPemberi(p.entitas_pemberi, skus, adaHP);
+  const stokPeminta = useStokPemberi(p.entitas_peminta, skus, adaHP);
+  const ubah = (i, v) =>
+    setQty((l) =>
+      l.map((q, j) => {
+        if (j !== i) return q;
+        const it = p.items[i];
+        const angka = adalahHP(it) ? bulat2(v) : Math.floor(Number(v) || 0);
+        return Math.min(Math.max(angka, 0), Number(it.qty) || 0);
+      })
+    );
+  const kirim = () =>
+    onSubmit(
+      p.items
+        .map((it, i) => (qty[i] === Number(it.qty) ? it : { ...it, qty: qty[i], qty_diminta: Number(it.qty) }))
+        .filter((it) => it.qty > 0)
+    );
+
+  return (
+    <ModalShell title={`Validasi Pusat — ${p.kode}`} onClose={onClose} maxWidth="max-w-xl">
+      <div className="text-xs text-slate-400 mb-3">
+        {namaEnt(p.entitas_peminta)} meminta dari {namaEnt(p.entitas_pemberi)}
+        {p.catatan ? ` · Catatan: ${p.catatan}` : ""}
+      </div>
+      <div className="rounded-lg border border-slate-700 mb-3">
+        {(p.items || []).map((it, i) => (
+          <div key={it.sku} className="flex items-center gap-2 px-3 py-2 border-b border-slate-800 last:border-0">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs text-slate-200 truncate">
+                <LabelItem it={it} />
+              </div>
+              <div className="text-[11px] text-slate-500">
+                <StokPemberi nama={namaEnt(p.entitas_pemberi)} nilai={stokAsal(it, adalahHP(it))} />
+                {" · "}
+                <StokPemberi nama={namaEnt(p.entitas_peminta)} nilai={stokPeminta(it, adalahHP(it))} />
+              </div>
+            </div>
+            <input
+              type="number" min={0} max={it.qty} step={adalahHP(it) ? "any" : 1} value={qty[i]}
+              onChange={(e) => ubah(i, e.target.value)}
+              className={`${inputClass} !w-20 text-center`}
+            />
+            <span className="text-[11px] text-slate-500 w-16 shrink-0">dari {fmtQty(it.qty)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="text-[11px] text-slate-500 mb-3">Qty boleh dikurangi. Isi 0 untuk mencoret barang.</div>
+      <button
+        disabled={saving || !qty.some((q) => q > 0)}
+        onClick={kirim}
+        className="w-full text-sm font-medium py-2 rounded-md bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+      >
+        {saving ? "Menyimpan…" : "Setujui & Teruskan"}
+      </button>
+    </ModalShell>
   );
 }
 
@@ -324,6 +502,13 @@ function FormMinta({ skuMaster, habisPakai = [], master, entSaya, saving, onClos
     namaBaru.length > 0 &&
     !habisPakai.some((h) => String(h.nama || "").trim().toLowerCase() === namaBaru.toLowerCase()) &&
     !pilih.some((p) => p.jenis === "habis_pakai" && String(p.src.nama).trim().toLowerCase() === namaBaru.toLowerCase());
+
+  const namaPemberi = (master?.entitas || []).find((e) => e.kode === pemberi)?.label || pemberi;
+  const stokPemberi = useStokPemberi(
+    pemberi,
+    [...(modeHP ? [] : hasil), ...pilih.filter((p) => p.jenis !== "habis_pakai").map((p) => p.src)].map((s) => s.sku),
+    modeHP || pilih.some((p) => p.jenis === "habis_pakai")
+  );
 
   const ubahJumlah = (kunci, v) =>
     setPilih((l) =>
@@ -393,8 +578,13 @@ function FormMinta({ skuMaster, habisPakai = [], master, entSaya, saving, onClos
               className="w-full flex items-center justify-between px-3 py-2 text-left text-xs hover:bg-slate-800 border-b border-slate-800 last:border-0"
             >
               <span className={`text-slate-200 truncate ${modeHP ? "" : "font-mono"}`}>{modeHP ? s.nama : s.sku}</span>
-              <span className="text-slate-500 shrink-0 ml-3">
+              <span className="text-slate-500 shrink-0 ml-3 text-right">
                 stok saya {modeHP ? `${fmtQty(s.stok)} ${s.satuan || "pcs"}` : Number(s.stok) || 0}
+                {pemberi && (
+                  <span className="block">
+                    <StokPemberi nama={namaPemberi} nilai={stokPemberi(s, modeHP)} satuan={modeHP ? s.satuan || "pcs" : ""} />
+                  </span>
+                )}
               </span>
             </button>
           ))}
@@ -436,6 +626,12 @@ function FormMinta({ skuMaster, habisPakai = [], master, entSaya, saving, onClos
                   </div>
                   <div className="text-[11px] text-slate-500">
                     stok saya sekarang {fmtQty(p.src.stok)} {hp ? p.satuan || "pcs" : ""}
+                    {pemberi && (
+                      <>
+                        {" · "}
+                        <StokPemberi nama={namaPemberi} nilai={stokPemberi(p.src, hp)} satuan={hp ? p.satuan || "pcs" : ""} />
+                      </>
+                    )}
                   </div>
                 </div>
                 <input

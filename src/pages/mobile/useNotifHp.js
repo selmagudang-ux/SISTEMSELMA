@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { bolehValidasiPusat, perluTindakanPermintaan } from "../PermintaanStok";
 import { sb, kodeHoldingPasti, entitasSesi } from "../../lib/api";
 import { NAV, bisa, bolehTransferAntarEntitas, withParentBadges } from "../../lib/constants";
 
@@ -21,7 +22,7 @@ export default function useNotifHp(session, bolehMenu) {
   const role = session?.role;
   const entAkun = session?.entitas;
   const adaDana = !!bolehMenu?.includes("perusahaan");
-  const adaStok = !!bolehMenu?.includes("transfer-entitas") && bisa(role, "stok.transfer_entitas");
+  const adaStok = !!bolehMenu?.includes("transfer-entitas") && (bisa(role, "stok.transfer_entitas") || bisa(role, "stok.validasi_minta"));
 
   const [kodeHolding, setKodeHolding] = useState("");
   const [jumlah, setJumlah] = useState({ dana: 0, stok: 0 });
@@ -77,7 +78,11 @@ export default function useNotifHp(session, bolehMenu) {
     if (adaStok) {
       try {
         const ent = encodeURIComponent(entitasSesi());
-        const rows = (await sb(`permintaan_stok?status=eq.menunggu&entitas_pemberi=eq.${ent}&select=id,kode&limit=200`)) || [];
+        const validator = bolehValidasiPusat(role, entitasSesi());
+        const saring = validator ? `or=(entitas_pemberi.eq.${ent},perlu_pusat.is.true)` : `entitas_pemberi=eq.${ent}`;
+        const rows = ((await sb(`permintaan_stok?status=eq.menunggu&${saring}&select=*&limit=200`)) || []).filter((p) =>
+          perluTindakanPermintaan(p, entitasSesi(), role)
+        );
         const n = rows.length;
         const lalu = sebelumnya.current.stok;
         sebelumnya.current.stok = n;

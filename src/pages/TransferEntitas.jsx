@@ -7,7 +7,7 @@ import { bisa, fiturMatiEntitas } from "../lib/constants";
 import { rencanaKurangiRak } from "./Rak";
 import { TombolScanKamera } from "../components/ScanKamera";
 import { kodeTerima } from "../lib/kodeTransfer";
-import PermintaanStok from "./PermintaanStok";
+import PermintaanStok, { perluTindakanPermintaan, tertahanPusat, bolehValidasiPusat } from "./PermintaanStok";
 
 // =========================================================
 // TRANSFER BARANG ANTAR ENTITAS (stok gudang / sku_master)
@@ -331,8 +331,11 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
     // Permintaan stok dimuat terpisah: kalau tabelnya belum dibuat, halaman Transfer tetap jalan.
     try {
       const e = encodeURIComponent(entSaya);
-      const saringP = superAppa ? "" : `or=(entitas_peminta.eq.${e},entitas_pemberi.eq.${e})&`;
-      setPermintaan((await sb(`permintaan_stok?${saringP}order=created_at.desc&limit=300`)) || []);
+      const validator = bolehValidasiPusat(session?.role, entSaya);
+      const saringP = superAppa ? "" : `or=(entitas_peminta.eq.${e},entitas_pemberi.eq.${e}${validator ? ",perlu_pusat.is.true" : ""})&`;
+      const daftarP = (await sb(`permintaan_stok?${saringP}order=created_at.desc&limit=300`)) || [];
+      // Yang belum lolos Pusat tidak ditampilkan ke cabang yang dimintai.
+      setPermintaan(daftarP.filter((p) => validator || p.entitas_peminta === entSaya || !tertahanPusat(p)));
       setTabelPermintaanAda(true);
     } catch (err) {
       setTabelPermintaanAda(false);
@@ -401,7 +404,7 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
     }
   };
 
-  const jumlahPermintaanPerlu = permintaan.filter((p) => p.status === "menunggu" && p.entitas_pemberi === entSaya).length;
+  const jumlahPermintaanPerlu = permintaan.filter((p) => perluTindakanPermintaan(p, entSaya, session?.role)).length;
 
   const catatRiwayat = async (riwayat) => {
     if (!riwayat.length) return;

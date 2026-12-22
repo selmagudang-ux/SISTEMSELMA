@@ -782,6 +782,7 @@ export const GRUP_AKSI = [
       { key: "stok.ajukan_restock", label: "Mengajukan restock (Stok & Rak)", bawaan: dari("gudang", "owner", "superadmin") },
       { key: "stok.transfer_entitas", label: "Transfer barang antar entitas (kirim / terima)", bawaan: dari("gudang", "superadmin") },
       { key: "stok.minta_entitas", label: "Meminta barang ke entitas lain (Permintaan Stok)", bawaan: dari("gudang", "superadmin") },
+      { key: "stok.validasi_minta", label: "Validasi Pusat untuk permintaan stok antar cabang (akun entitas Pusat)", bawaan: dari("owner", "superadmin") },
       { key: "stok.hapus_transfer_entitas", label: "Hapus transfer antar entitas (stok dibalikkan ke semula)", bawaan: dari("superadmin") },
       { key: "restock.setujui", label: "Menyetujui / menolak pengajuan restock", bawaan: dari("owner", "superadmin") },
       { key: "stok.hapus_mutasi_toko", label: "Hapus riwayat mutasi Gudang ↔ Toko di Rekap Perpindahan (hanya catatan riwayat, stok tidak berubah)", bawaan: tak },

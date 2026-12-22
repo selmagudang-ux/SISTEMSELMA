@@ -278,6 +278,8 @@ function bolehWalauReadOnly(path, method, opts = {}) {
   if (roleSaatIni() === "owner" && (method === "PATCH" || method === "DELETE") && /^pengajuan_dana\?id=eq\.[^&]+/.test(path)) return true;
   // Pemilik yang berhak membayar gaji lewat Pusat boleh menyimpan bukti transfernya (tabel gaji_bukti, lihat lib/buktiGaji.js).
   if ((method === "POST" || method === "PATCH") && /^gaji_bukti(\?|$)/.test(path) && bisa(roleSaatIni(), "holding.bayar_gaji_pusat")) return true;
+  // Pemilik di Pusat memvalidasi / menolak permintaan stok antar cabang (pages/PermintaanStok.jsx): hanya PATCH satu baris.
+  if (method === "PATCH" && /^permintaan_stok\?id=eq\.[^&]+/.test(path) && entitasSesi() === kodeHoldingSaatIni() && bisa(roleSaatIni(), "stok.validasi_minta")) return true;
   // Pemilik membukukan entitas Holding sendiri (akun kas, transaksi, dst).
   if (roleSaatIni() === "owner" && entitasAktif() && entitasAktif() === kodeHoldingSaatIni() && /^(keuangan_transaksi|master_data)(\?|$)/.test(path)) return true;
   if (roleSaatIni() === "owner" && /^keuangan_transaksi(\?|$)/.test(path)) {
