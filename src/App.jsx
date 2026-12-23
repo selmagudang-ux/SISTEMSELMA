@@ -10,6 +10,7 @@ import { getAbsenSession, logoutKaryawan } from "./lib/absensi";
 import Sidebar, { MobileMenuButton } from "./components/Sidebar";
 import { rippleEffect, iconBtnClass } from "./components/ui";
 import PengingatGaji from "./components/PengingatGaji";
+import NotifDaftar from "./components/NotifDaftar";
 import NotifTransfer from "./components/NotifTransfer";
 import { muatNotifTransfer, muatPermintaanPerlu, teksNotifTransfer } from "./lib/notifTransfer";
 import Login from "./pages/Login";
@@ -303,6 +304,8 @@ function AppShell({
   canSee,
   belumSelesaiCount,
   tanpaRakCount,
+  daftarBelumSelesai,
+  daftarTanpaRak,
   navigate,
   loadAll,
   loading,
@@ -345,32 +348,22 @@ function AppShell({
             </div>
             <div className="flex items-center gap-1 flex-shrink-0">
               {canSee("data-barang") && belumSelesaiCount > 0 && (
-                <button
-                  onClick={() => navigate("data-barang", null)}
-                  onMouseDown={rippleEffect}
-                  className={`relative ${iconBtnClass}`}
-                  title={`${belumSelesaiCount} barang belum selesai`}
-                >
-                  <Bell size={17} />
-                  <span className="absolute top-1 right-1 text-[10px] font-bold bg-md-error text-md-on-error rounded-full min-w-[16px] h-[16px] flex items-center justify-center px-1 leading-none">
-                    {belumSelesaiCount}
-                  </span>
-                </button>
+                <NotifDaftar
+                  ikon={Bell}
+                  jumlah={belumSelesaiCount}
+                  judul="Barang belum selesai"
+                  baris={daftarBelumSelesai}
+                  onBukaHalaman={() => navigate("data-barang", null)}
+                />
               )}
               {canSee("rak") && (
-                <button
-                  onClick={() => navigate("rak", "tempatkan")}
-                  onMouseDown={rippleEffect}
-                  className={`relative ${iconBtnClass}`}
-                  title={tanpaRakCount > 0 ? `${tanpaRakCount} SKU belum punya rak` : "Tidak ada SKU tanpa rak"}
-                >
-                  <MapPin size={17} />
-                  {tanpaRakCount > 0 && (
-                    <span className="absolute top-1 right-1 text-[10px] font-bold bg-md-error text-md-on-error rounded-full min-w-[16px] h-[16px] flex items-center justify-center px-1 leading-none">
-                      {tanpaRakCount}
-                    </span>
-                  )}
-                </button>
+                <NotifDaftar
+                  ikon={MapPin}
+                  jumlah={tanpaRakCount}
+                  judul="SKU belum punya rak"
+                  baris={daftarTanpaRak}
+                  onBukaHalaman={() => navigate("rak", "tempatkan")}
+                />
               )}
               {ptOpsi && ptOpsi.length > 1 && (
                 <select
@@ -1400,6 +1393,31 @@ function MainApp({ session, onLogout }) {
         canSee={canSee}
         belumSelesaiCount={lihatPTLain ? 0 : belumSelesaiCount}
         tanpaRakCount={lihatPTLain ? 0 : tanpaRakCount}
+        // Fungsi (bukan array) supaya daftarnya baru disusun saat panelnya dibuka.
+        daftarBelumSelesai={() =>
+          lihatPTLain ? [] : items.filter((i) => i.stage !== "selesai").map((i) => ({
+            id: i.id,
+            judul: i.sku || i.barcode_supplier || "Belum ada SKU",
+            ket: [STAGE_META[i.stage]?.label || i.stage, i.gudang, i.tanggal].filter(Boolean).join(" · "),
+            kanan: `${i.jumlah ?? 0} pcs`,
+          }))
+        }
+        daftarTanpaRak={() =>
+          lihatPTLain ? [] : [
+            ...items.filter((i) => i.stage === "rak").map((i) => ({
+              id: `baru-${i.id}`,
+              judul: i.sku || i.barcode_supplier || "Belum ada SKU",
+              ket: ["Belum ditempatkan", i.gudang, i.tanggal].filter(Boolean).join(" · "),
+              kanan: `${i.jumlah ?? 0} pcs`,
+            })),
+            ...perluRakUlang.map((p) => ({
+              id: `ulang-${p.sku}`,
+              judul: p.sku,
+              ket: `Rak lama ${p.rakLama} sudah dipakai ${p.ditimpaOleh}`,
+              kanan: `${p.stok} pcs`,
+            })),
+          ]
+        }
         navigate={navigate}
         loadAll={loadAll}
         loading={loading}
