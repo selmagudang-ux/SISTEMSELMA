@@ -10,6 +10,8 @@ const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 const slateSteps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
 const slate = Object.fromEntries(slateSteps.map((s) => [s, v(`slate-${s}`)]));
 
+const amber = Object.fromEntries([50, ...slateSteps.slice(1)].map((s) => [s, v(`amber-${s}`)]));
+
 export default {
   content: ["./index.html", "./src/**/*.{js,jsx}"],
   theme: {
@@ -20,6 +22,7 @@ export default {
       },
       colors: {
         slate,
+        amber,
         md: {
           "surface-dim": v("md-surface-dim"),
           surface: v("md-surface"),

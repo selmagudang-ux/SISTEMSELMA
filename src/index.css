@@ -15,34 +15,46 @@
   color-scheme: dark;
   --shadow: 0 0 0;
 
-  --slate-50: 246 247 249;
-  --slate-100: 236 238 242;
-  --slate-200: 221 224 231;
-  --slate-300: 197 201 211;
-  --slate-400: 169 174 187;
-  --slate-500: 139 145 161;
-  --slate-600: 98 104 120;
-  --slate-700: 62 67 80;
-  --slate-800: 43 47 58;
-  --slate-900: 32 35 44;
-  --slate-950: 24 26 33;
+  /* TEMA ELEGAN GELAP: hitam hangat + emas */
+  --slate-50: 250 247 240;
+  --slate-100: 241 236 225;
+  --slate-200: 226 220 207;
+  --slate-300: 203 196 182;
+  --slate-400: 173 166 151;
+  --slate-500: 141 134 120;
+  --slate-600: 98 90 72;
+  --slate-700: 62 55 40;
+  --slate-800: 39 35 27;
+  --slate-900: 19 18 15;
+  --slate-950: 10 10 9;
 
-  --md-surface-dim: 19 20 26;
-  --md-surface: 24 26 33;
-  --md-surface-bright: 55 58 68;
-  --md-container-lowest: 15 16 21;
-  --md-container-low: 29 31 39;
-  --md-container: 33 36 45;
-  --md-container-high: 41 44 55;
-  --md-container-highest: 50 54 66;
-  --md-outline: 76 81 96;
-  --md-outline-variant: 46 50 61;
-  --md-on-surface: 232 234 240;
-  --md-on-surface-variant: 164 169 183;
-  --md-primary: 247 190 92;
-  --md-on-primary: 69 43 0;
-  --md-primary-container: 94 64 14;
-  --md-on-primary-container: 255 224 178;
+  --md-surface-dim: 7 7 6;
+  --md-surface: 10 10 9;
+  --md-surface-bright: 52 47 36;
+  --md-container-lowest: 5 5 4;
+  --md-container-low: 16 15 13;
+  --md-container: 21 20 16;
+  --md-container-high: 29 27 21;
+  --md-container-highest: 40 36 28;
+  --md-outline: 107 92 55;
+  --md-outline-variant: 48 42 28;
+  --md-on-surface: 241 236 225;
+  --md-on-surface-variant: 176 168 150;
+  --md-primary: 218 178 90;
+  --md-on-primary: 24 18 4;
+  --md-primary-container: 62 49 19;
+  --md-on-primary-container: 247 222 161;
+  --amber-50: 252 248 236;
+  --amber-100: 249 239 209;
+  --amber-200: 243 224 169;
+  --amber-300: 235 206 132;
+  --amber-400: 225 187 100;
+  --amber-500: 204 163 72;
+  --amber-600: 168 130 50;
+  --amber-700: 132 100 39;
+  --amber-800: 102 78 34;
+  --amber-900: 80 62 30;
+  --amber-950: 45 33 13;
   --md-error: 255 180 171;
   --md-on-error: 105 0 5;
   --md-error-container: 120 30 30;
@@ -51,39 +63,49 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --shadow: 30 55 40;
+  --amber-50: 252 248 236;
+  --amber-100: 249 239 209;
+  --amber-200: 243 224 169;
+  --amber-300: 232 202 122;
+  --amber-400: 218 178 90;
+  --amber-500: 184 137 43;
+  --amber-600: 158 116 32;
+  --amber-700: 128 94 26;
+  --amber-800: 102 75 22;
+  --amber-900: 80 59 18;
+  --amber-950: 45 33 10;
+  --shadow: 110 84 30;
 
   /* Skala slate DIBALIK: 950 = latar halaman, 900 = kartu, 50 = teks paling gelap.
-     Tema "hijau sage": hijau pucat yang teduh untuk mata, kartu lebih terang
-     dari latar, teks hijau-kehitaman yang jelas. */
-  --slate-50: 17 24 19;
-  --slate-100: 31 42 34;
-  --slate-200: 45 58 49;
-  --slate-300: 62 76 66;
-  --slate-400: 82 97 87;
-  --slate-500: 98 112 102;
-  --slate-600: 131 145 135;
-  --slate-700: 197 207 196;
-  --slate-800: 213 221 212;
-  --slate-900: 243 246 242;
-  --slate-950: 227 233 226;
+     Tema "gading & emas". */
+  --slate-50: 30 24 10;
+  --slate-100: 35 29 16;
+  --slate-200: 55 47 30;
+  --slate-300: 74 65 45;
+  --slate-400: 98 89 70;
+  --slate-500: 111 102 84;
+  --slate-600: 142 132 110;
+  --slate-700: 214 201 166;
+  --slate-800: 233 224 199;
+  --slate-900: 255 255 255;
+  --slate-950: 247 243 234;
 
-  --md-surface-dim: 216 223 215;
-  --md-surface: 227 233 226;
-  --md-surface-bright: 248 250 247;
-  --md-container-lowest: 248 250 247;
-  --md-container-low: 235 240 234;
-  --md-container: 243 246 242;
-  --md-container-high: 224 231 223;
-  --md-container-highest: 214 222 213;
-  --md-outline: 172 184 171;
-  --md-outline-variant: 205 214 204;
-  --md-on-surface: 31 42 34;
-  --md-on-surface-variant: 98 112 102;
-  --md-primary: 168 98 0;
+  --md-surface-dim: 236 230 215;
+  --md-surface: 247 243 234;
+  --md-surface-bright: 255 255 255;
+  --md-container-lowest: 255 255 255;
+  --md-container-low: 255 253 248;
+  --md-container: 255 255 255;
+  --md-container-high: 243 237 222;
+  --md-container-highest: 236 228 208;
+  --md-outline: 196 178 132;
+  --md-outline-variant: 229 218 189;
+  --md-on-surface: 35 29 16;
+  --md-on-surface-variant: 111 102 84;
+  --md-primary: 138 101 18;
   --md-on-primary: 255 255 255;
-  --md-primary-container: 250 228 189;
-  --md-on-primary-container: 84 50 0;
+  --md-primary-container: 246 231 189;
+  --md-on-primary-container: 74 54 8;
   --md-error: 179 38 30;
   --md-on-error: 255 255 255;
   --md-error-container: 250 220 216;
@@ -207,8 +229,8 @@
    dengan warna itu dipekatkan supaya tetap terbaca.
    ========================================================= */
 [data-theme="light"] .text-amber-300,
-[data-theme="light"] .text-amber-400 { color: #94570a; }
-[data-theme="light"] .text-amber-500 { color: #94570a; }
+[data-theme="light"] .text-amber-400 { color: #7a5a0e; }
+[data-theme="light"] .text-amber-500 { color: #7a5a0e; }
 [data-theme="light"] .text-emerald-300,
 [data-theme="light"] .text-emerald-400,
 [data-theme="light"] .text-emerald-500 { color: #13693f; }
@@ -296,4 +318,77 @@
 }
 .hp-main .max-h-\[90vh\] {
   max-height: calc(100dvh - 2rem);
+}
+
+/* Elegan gelap: garis emas tipis di tepi kartu & menu samping. Hanya warna, ukuran dan posisi tidak berubah. */
+:root:not([data-theme="light"]) .border.border-slate-800[class*="rounded-"] {
+  border-color: rgb(var(--amber-500) / 0.18);
+}
+:root:not([data-theme="light"]) aside {
+  box-shadow: inset -1px 0 0 rgb(var(--amber-500) / 0.18);
+}
+
+/* =========================================================
+   TAHAP 2 ELEGAN GELAP: tombol, kartu, menu aktif, popup.
+   Hanya warna & bayangan. Ukuran dan posisi tidak diubah.
+   ========================================================= */
+/* Tombol utama: emas bergradasi */
+:root:not([data-theme="light"]) button.bg-md-primary,
+:root:not([data-theme="light"]) button.bg-amber-500,
+:root:not([data-theme="light"]) button.bg-amber-400 {
+  background-image: linear-gradient(180deg, rgb(243 213 136), rgb(201 154 62));
+  color: rgb(24 18 4);
+  box-shadow: 0 4px 14px rgb(218 178 90 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.45);
+}
+:root:not([data-theme="light"]) button.bg-md-primary:hover:not(:disabled),
+:root:not([data-theme="light"]) button.bg-amber-500:hover:not(:disabled),
+:root:not([data-theme="light"]) button.bg-amber-400:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+/* Tombol hijau / merah bergaris (Terima, Tolak) */
+:root:not([data-theme="light"]) button[class*="bg-emerald-500/15"] {
+  background-image: linear-gradient(180deg, rgb(16 185 129 / 0.22), rgb(16 185 129 / 0.08));
+}
+:root:not([data-theme="light"]) button[class*="border-red-500/30"] {
+  background-color: rgb(239 68 68 / 0.08);
+}
+/* Kartu terlihat timbul */
+:root:not([data-theme="light"]) div.border.border-slate-800[class*="rounded-"],
+:root:not([data-theme="light"]) .bg-md-container-low[class*="rounded-md-lg"] {
+  background-image: linear-gradient(180deg, rgb(247 222 161 / 0.045), transparent 70%);
+  box-shadow: inset 0 1px 0 rgb(247 222 161 / 0.12), 0 10px 24px rgb(0 0 0 / 0.45);
+}
+/* Menu samping yang aktif: garis emas di kiri */
+:root:not([data-theme="light"]) aside button[class*="bg-md-primary-container"] {
+  background-image: linear-gradient(90deg, rgb(218 178 90 / 0.22), transparent);
+  box-shadow: inset 3px 0 0 rgb(218 178 90);
+}
+/* Popup: bingkai emas */
+:root:not([data-theme="light"]) .bg-md-container-high.rounded-md-xl,
+:root:not([data-theme="light"]) .shadow-2xl.border.border-slate-700 {
+  border: 1px solid rgb(218 178 90 / 0.5);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.7);
+}
+
+/* TAHAP 2 versi TERANG (gading & emas): hanya warna & bayangan. */
+[data-theme="light"] button.bg-md-primary,
+[data-theme="light"] button.bg-amber-500,
+[data-theme="light"] button.bg-amber-400 {
+  background-image: linear-gradient(180deg, rgb(240 208 126), rgb(194 147 52));
+  color: rgb(35 27 6);
+  box-shadow: 0 4px 12px rgb(150 112 30 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.6);
+}
+[data-theme="light"] button.bg-md-primary:hover:not(:disabled),
+[data-theme="light"] button.bg-amber-500:hover:not(:disabled),
+[data-theme="light"] button.bg-amber-400:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+[data-theme="light"] aside button[class*="bg-md-primary-container"] {
+  background-image: linear-gradient(90deg, rgb(184 137 43 / 0.2), transparent);
+  box-shadow: inset 3px 0 0 rgb(184 137 43);
+}
+[data-theme="light"] .bg-md-container-high.rounded-md-xl,
+[data-theme="light"] .shadow-2xl.border.border-slate-700 {
+  border: 1px solid rgb(184 137 43 / 0.5);
+  box-shadow: 0 24px 60px rgb(90 68 20 / 0.25);
 }
