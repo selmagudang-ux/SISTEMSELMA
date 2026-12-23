@@ -319,6 +319,8 @@ export default function TransferEntitas({ skuMaster = [], penempatan = [], maste
       const e = encodeURIComponent(entSaya);
       const saring = superAppa ? "" : `or=(entitas_asal.eq.${e},entitas_tujuan.eq.${e})&`;
       setRows((await sb(`transfer_barang?${saring}order=created_at.desc&limit=300`)) || []);
+      // Badge & banner notifikasi ikut disegarkan (setelah terima, tolak, kirim, dst).
+      window.dispatchEvent(new Event("selma:transfer-berubah"));
     } catch (err) {
       showToast?.(err.message?.includes("transfer_barang") ? "Tabel transfer_barang belum dibuat — jalankan SQL migrasi dulu." : err.message, "err");
     }

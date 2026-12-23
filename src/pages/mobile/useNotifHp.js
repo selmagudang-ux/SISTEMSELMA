@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bolehValidasiPusat, perluTindakanPermintaan } from "../PermintaanStok";
 import { sb, kodeHoldingPasti, entitasSesi } from "../../lib/api";
+import { muatNotifTransfer, teksNotifTransfer } from "../../lib/notifTransfer";
 import { NAV, bisa, bolehTransferAntarEntitas, withParentBadges } from "../../lib/constants";
 
 // =========================================================
@@ -25,9 +26,9 @@ export default function useNotifHp(session, bolehMenu) {
   const adaStok = !!bolehMenu?.includes("transfer-entitas") && (bisa(role, "stok.transfer_entitas") || bisa(role, "stok.validasi_minta"));
 
   const [kodeHolding, setKodeHolding] = useState("");
-  const [jumlah, setJumlah] = useState({ dana: 0, stok: 0 });
+  const [jumlah, setJumlah] = useState({ dana: 0, stok: 0, transfer: 0, teksTransfer: "" });
   const [banner, setBanner] = useState([]);
-  const sebelumnya = useRef({ dana: -1, stok: -1 });
+  const sebelumnya = useRef({ dana: -1, stok: -1, transfer: null });
   const timerBanner = useRef(null);
 
   // Kode entitas Holding (dibutuhkan untuk menentukan siapa yang berhak menanggapi pengajuan dana).
@@ -95,6 +96,22 @@ export default function useNotifHp(session, bolehMenu) {
       }
     }
 
+    if (adaStok && bisa(role, "stok.transfer_entitas")) {
+      try {
+        const data = await muatNotifTransfer();
+        const ids = [...data.masuk, ...data.kembali];
+        const teks = teksNotifTransfer({ masuk: data.masuk.length, kembali: data.kembali.length });
+        const dikenal = sebelumnya.current.transfer;
+        sebelumnya.current.transfer = new Set(ids);
+        setJumlah((j) => (j.transfer === ids.length && j.teksTransfer === teks ? j : { ...j, transfer: ids.length, teksTransfer: teks }));
+        if (ids.length && (!dikenal || ids.some((id) => !dikenal.has(id)))) {
+          baru.push({ kunci: "transfer", teks, menuKey: "transfer-entitas", subKey: null });
+        }
+      } catch {
+        /* diam */
+      }
+    }
+
     if (baru.length) tampilBanner(baru);
   }, [session?.id, role, entAkun, adaDana, adaStok, kodeHolding, tampilBanner]);
 
@@ -103,11 +120,13 @@ export default function useNotifHp(session, bolehMenu) {
     const t = setInterval(segarkan, JEDA_MS);
     const saatKembali = () => segarkan();
     window.addEventListener("selma:dana-berubah", saatKembali);
+    window.addEventListener("selma:transfer-berubah", saatKembali);
     window.addEventListener("hashchange", saatKembali); // tiap pindah menu
     document.addEventListener("visibilitychange", saatKembali);
     return () => {
       clearInterval(t);
       window.removeEventListener("selma:dana-berubah", saatKembali);
+      window.removeEventListener("selma:transfer-berubah", saatKembali);
       window.removeEventListener("hashchange", saatKembali);
       document.removeEventListener("visibilitychange", saatKembali);
     };
@@ -115,7 +134,7 @@ export default function useNotifHp(session, bolehMenu) {
 
   // Badge per key menu (format sama dengan sidebar web) + total ke group induknya.
   const badges = useMemo(
-    () => withParentBadges(NAV, { "perusahaan.antar-entitas": jumlah.dana, "transfer-entitas": jumlah.stok }),
+    () => withParentBadges(NAV, { "perusahaan.antar-entitas": jumlah.dana, "transfer-entitas": jumlah.stok + jumlah.transfer }),
     [jumlah]
   );
 
@@ -124,6 +143,7 @@ export default function useNotifHp(session, bolehMenu) {
     const l = [];
     if (jumlah.dana > 0) l.push({ kunci: "dana", teks: `${jumlah.dana} pengajuan dana menunggu persetujuan`, menuKey: "perusahaan", subKey: "antar-entitas" });
     if (jumlah.stok > 0) l.push({ kunci: "stok", teks: `${jumlah.stok} permintaan stok menunggu persetujuan`, menuKey: "transfer-entitas", subKey: null });
+    if (jumlah.transfer > 0) l.push({ kunci: "transfer", teks: jumlah.teksTransfer, menuKey: "transfer-entitas", subKey: null });
     return l;
   }, [jumlah]);
 

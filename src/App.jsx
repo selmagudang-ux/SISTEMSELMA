@@ -10,6 +10,8 @@ import { getAbsenSession, logoutKaryawan } from "./lib/absensi";
 import Sidebar, { MobileMenuButton } from "./components/Sidebar";
 import { rippleEffect, iconBtnClass } from "./components/ui";
 import PengingatGaji from "./components/PengingatGaji";
+import NotifTransfer from "./components/NotifTransfer";
+import { muatNotifTransfer, muatPermintaanPerlu, teksNotifTransfer } from "./lib/notifTransfer";
 import Login from "./pages/Login";
 
 // Halaman-halaman di bawah ini di-load "malas" (lazy) — kode & library
@@ -560,6 +562,47 @@ function MainApp({ session, onLogout }) {
       document.removeEventListener("visibilitychange", refreshBadgeDana);
     };
   }, [refreshBadgeDana]);
+
+  // Notifikasi Transfer Barang: badge di sidebar, banner di atas halaman, dan notifikasi browser saat ada
+  // yang baru. Hanya untuk akun yang boleh kirim/terima transfer. Dicek tiap 30 detik (juga saat tab di
+  // belakang, supaya notifikasi browser tetap muncul) + setiap halaman Transfer Barang memuat ulang datanya.
+  const [notifTransfer, setNotifTransfer] = useState({ masuk: [], kembali: [], minta: [] });
+  const [tutupNotifTransfer, setTutupNotifTransfer] = useState(false);
+  const transferDikenalRef = useRef(null);
+  const bisaNotifTransfer = allowed.includes("transfer-entitas") && (bisa(session.role, "stok.transfer_entitas") || bisa(session.role, "stok.validasi_minta"));
+  const refreshNotifTransfer = useCallback(async () => {
+    if (!bisaNotifTransfer || !session?.token) return;
+    try {
+      const kosong = { masuk: [], kembali: [] };
+      const [transfer, minta] = await Promise.all([
+        bisa(session.role, "stok.transfer_entitas") ? muatNotifTransfer().catch(() => kosong) : kosong,
+        muatPermintaanPerlu(session.role).catch(() => []), // tabel permintaan_stok boleh belum ada
+      ]);
+      const data = { ...transfer, minta };
+      setNotifTransfer(data);
+      const ids = [...data.masuk, ...data.kembali, ...data.minta];
+      const dikenal = transferDikenalRef.current;
+      transferDikenalRef.current = new Set(ids);
+      if (dikenal && ids.some((id) => !dikenal.has(id))) {
+        setTutupNotifTransfer(false);
+        try {
+          if ("Notification" in window && Notification.permission === "granted") {
+            new Notification("Transfer Barang", { body: teksNotifTransfer({ masuk: data.masuk.length, kembali: data.kembali.length, minta: data.minta.length }), tag: "selma-transfer", renotify: true });
+          }
+        } catch { /* abaikan */ }
+      }
+    } catch { /* diam: tabel belum ada / jaringan — notifikasi tidak kritis */ }
+  }, [bisaNotifTransfer, session?.token, session?.role, session?.entitas]);
+  useEffect(() => {
+    refreshNotifTransfer();
+    const t = setInterval(refreshNotifTransfer, 30000);
+    window.addEventListener("selma:transfer-berubah", refreshNotifTransfer);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("selma:transfer-berubah", refreshNotifTransfer);
+    };
+  }, [refreshNotifTransfer]);
+  const jumlahNotifTransfer = notifTransfer.masuk.length + notifTransfer.kembali.length + notifTransfer.minta.length;
 
   // Setiap pindah menu, datanya tetap di-refresh (loadForMenu()) supaya
   // selalu segar — penting karena sistemnya sering dipakai barengan
@@ -1237,6 +1280,7 @@ function MainApp({ session, onLogout }) {
     const sidebarBadges = withParentBadges(NAV, {
       "persetujuan-restock": pengajuanMenungguCount,
       "perusahaan.antar-entitas": danaPerluCount,
+      "transfer-entitas": jumlahNotifTransfer,
       "sku-harga.buat": stageCounts.sku,
       "rak.tempatkan": tanpaRakCount,
       "rak.gudang": sisaGudangList.length,
@@ -1271,7 +1315,7 @@ function MainApp({ session, onLogout }) {
       sidebarBadges,
       belumSelesaiBreakdown,
     };
-  }, [items, skuMaster, rak, penempatan, marketplaceNotifAck, stockHistory, rakEvents, pengajuanRestock, danaPerluCount]);
+  }, [items, skuMaster, rak, penempatan, marketplaceNotifAck, stockHistory, rakEvents, pengajuanRestock, danaPerluCount, jumlahNotifTransfer]);
 
   const {
     stageCounts,
@@ -1373,6 +1417,13 @@ function MainApp({ session, onLogout }) {
             menuAktif={nav.menu === "absensi" && nav.sub === "penggajian" ? "penggajian" : nav.menu}
             onNavigate={navigate}
           />
+          {!lihatPTLain && !tutupNotifTransfer && jumlahNotifTransfer > 0 && nav.menu !== "transfer-entitas" && (
+            <NotifTransfer
+              data={notifTransfer}
+              onBuka={() => navigate("transfer-entitas")}
+              onTutup={() => setTutupNotifTransfer(true)}
+            />
+          )}
           {error && (
             <div className="mb-4 flex items-center gap-2 bg-md-error-container text-md-on-error-container text-sm px-4 py-3 rounded-md-md">
               <AlertCircle size={16} /> {error}
