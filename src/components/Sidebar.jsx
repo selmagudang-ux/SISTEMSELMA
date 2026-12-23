@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
-import { ChevronDown, Warehouse, X, Menu, LogOut, KeyRound, Download } from "lucide-react";
+import { ChevronDown, Warehouse, X, Menu, LogOut, KeyRound, Download, Snowflake } from "lucide-react";
 import { NAV, roleLabel, navAncestorKeys, filterNavByAllowed } from "../lib/constants";
 import { rippleEffect, iconBtnClass } from "./ui";
 import ThemeToggle from "./ThemeToggle";
+import { cekTema, temaNyala, aturTema } from "../lib/salju";
 import { URL_UNDUH_APP_ANDROID, perluTawarkanAppAndroid } from "../lib/unduhAndroid";
 
 // Tombol untuk node "menu" (punya key yang dipakai sebagai nav.menu) — dipakai
@@ -141,6 +142,28 @@ function NavNode({ node, active, expanded, toggle, go, badges }) {
 }
 
 // Topi Natal di atas logo, hanya tanggal 24–25 Desember (coba di tanggal lain: ?topi=1).
+// Tombol on/off tema musiman; hanya muncul selama ada tema.
+function TombolTema() {
+  const [nyala, setNyala] = useState(temaNyala);
+  if (!cekTema()) return null;
+  const ganti = () => {
+    aturTema(!nyala);
+    setNyala(!nyala);
+  };
+  return (
+    <button
+      type="button"
+      onClick={ganti}
+      onMouseDown={rippleEffect}
+      aria-pressed={nyala}
+      title={nyala ? "Matikan tema musiman" : "Nyalakan tema musiman"}
+      className={`${iconBtnClass} ${nyala ? "text-md-primary" : "opacity-40"}`}
+    >
+      <Snowflake size={17} />
+    </button>
+  );
+}
+
 function musimTopi() {
   const kini = new Date();
   const natal = kini.getMonth() === 11 && (kini.getDate() === 24 || kini.getDate() === 25);
@@ -264,7 +287,10 @@ export default function Sidebar({
 
         <div className="mx-3 mt-1 mb-2 px-1 flex items-center justify-between">
           <span className="text-[11px] text-md-on-surface-variant">Tampilan</span>
-          <ThemeToggle />
+          <div className="flex items-center gap-1">
+            <TombolTema />
+            <ThemeToggle />
+          </div>
         </div>
 
         {perluTawarkanAppAndroid() && (

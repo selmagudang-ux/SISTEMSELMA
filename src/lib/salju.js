@@ -12,7 +12,11 @@ const LEBARAN = [
 ];
 const JUMLAH = 90; // butir salju di layar komputer (di HP otomatis lebih sedikit)
 
-export function pasangSalju() {
+const KUNCI = "selma_tema_musim"; // "mati" kalau pengguna mematikan tema
+let hentikan = null; // diisi selama tema sedang tampil
+
+// Tema yang berlaku hari ini, atau null kalau tidak ada.
+export function cekTema() {
   const kini = new Date();
   const des = kini.getMonth() === 11;
   const musim = des && kini.getDate() >= MULAI && kini.getDate() <= SELESAI;
@@ -23,7 +27,39 @@ export function pasangSalju() {
   const lebaran = coba.has("lebaran")
     ? LEBARAN[LEBARAN.length - 1]
     : !coba.has("salju") && !coba.has("tahunbaru") && LEBARAN.find((l) => hariIni >= l.mulai && hariIni <= l.selesai);
-  if (!lebaran && !tahunBaru && !musim && !coba.has("salju")) return;
+  if (!lebaran && !tahunBaru && !musim && !coba.has("salju")) return null;
+  return {
+    jenis: lebaran ? "lebaran" : tahunBaru ? "tahunbaru" : "salju",
+    hijriah: lebaran && lebaran.hijriah,
+    tahun: des ? kini.getFullYear() + 1 : kini.getFullYear(),
+  };
+}
+
+export function temaNyala() {
+  try {
+    return localStorage.getItem(KUNCI) !== "mati";
+  } catch {
+    return true;
+  }
+}
+
+export function aturTema(nyala) {
+  try {
+    localStorage.setItem(KUNCI, nyala ? "nyala" : "mati");
+  } catch {
+    /* penyimpanan diblokir: pilihan hanya berlaku sampai halaman dimuat ulang */
+  }
+  if (nyala) tampilkan();
+  else if (hentikan) hentikan();
+}
+
+export function pasangSalju() {
+  if (temaNyala()) tampilkan();
+}
+
+function tampilkan() {
+  const tema = cekTema();
+  if (!tema || hentikan) return;
 
   const kanvas = document.createElement("canvas");
   kanvas.className = "print:hidden";
@@ -40,17 +76,22 @@ export function pasangSalju() {
   };
   ukur();
   window.addEventListener("resize", ukur);
-  if (lebaran) {
-    pasangKetupat(g, () => [lebar, tinggi], lebaran.hijriah);
+  hentikan = () => {
+    window.removeEventListener("resize", ukur);
+    kanvas.remove(); // loop animasi berhenti sendiri begitu kanvas dilepas
+    document.querySelectorAll("[data-ucapan]").forEach((el) => el.remove());
+    hentikan = null;
+  };
+  if (tema.jenis === "lebaran") {
+    pasangKetupat(g, () => [lebar, tinggi], tema.hijriah);
     return;
   }
-  if (tahunBaru) {
-    // Tahun yang disambut: di bulan Desember tahun depan, selain itu tahun berjalan.
-    pasangKembangApi(g, () => [lebar, tinggi], des ? kini.getFullYear() + 1 : kini.getFullYear());
+  if (tema.jenis === "tahunbaru") {
+    pasangKembangApi(g, () => [lebar, tinggi], tema.tahun);
     return;
   }
 
-  pasangUcapan(`Selamat Natal dan Tahun Baru ${des ? kini.getFullYear() + 1 : kini.getFullYear()}`, "#7f1d1d");
+  pasangUcapan(`Selamat Natal dan Tahun Baru ${tema.tahun}`, "#7f1d1d");
 
   const butir = Array.from({ length: lebar < 640 ? Math.round(JUMLAH / 2) : JUMLAH }, () => ({
     x: Math.random() * lebar,
@@ -62,6 +103,7 @@ export function pasangSalju() {
 
   let lalu = performance.now();
   const gambar = (t) => {
+    if (!g.canvas.isConnected) return;
     const dt = Math.min((t - lalu) / 1000, 0.05);
     lalu = t;
     g.clearRect(0, 0, lebar, tinggi);
@@ -106,6 +148,7 @@ function pasangKembangApi(g, ukuran, tahun) {
   };
 
   const gambar = (t) => {
+    if (!g.canvas.isConnected) return;
     const dt = Math.min((t - lalu) / 1000, 0.05);
     lalu = t;
     const [lebar, tinggi] = ukuran();
@@ -136,6 +179,7 @@ function pasangKembangApi(g, ukuran, tahun) {
 function pasangUcapan(teks, latar) {
   const ucapan = document.createElement("div");
   ucapan.className = "print:hidden";
+  ucapan.dataset.ucapan = "";
   ucapan.textContent = teks;
   ucapan.style.cssText =
     "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);pointer-events:none;z-index:9999;" +
@@ -194,6 +238,7 @@ function pasangKetupat(g, ukuran, hijriah) {
 
   let lalu = performance.now();
   const gambar = (t) => {
+    if (!g.canvas.isConnected) return;
     const dt = Math.min((t - lalu) / 1000, 0.05);
     lalu = t;
     const [lebar, tinggi] = ukuran();
