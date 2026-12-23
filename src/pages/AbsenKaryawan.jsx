@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Clock, Loader2, AlertCircle, MapPin, LogOut, KeyRound, CheckCircle2, QrCode, Wallet, History, Download, Video, Trash2 } from "lucide-react";
-import { gantiPasswordKaryawan, getAbsensiSettings, hitungJarakMeter, submitAbsen, daftarShift } from "../lib/absensi";
+import { gantiPasswordKaryawan, getAbsensiSettings, hitungJarakMeter, submitAbsen, daftarShift, absenHariIni } from "../lib/absensi";
 import { fmtRp, lihatGajiDariQr, konfirmasiGajiDiterima, riwayatGajiKaryawan, labelPeriodeGaji } from "../lib/api";
 import { ScanKameraModal } from "../components/ScanKamera";
 import { sb } from "../lib/api";
@@ -23,6 +23,21 @@ export function FormAbsen({ session, onLogout }) {
   const [hasil, setHasil] = useState(null);
   const [error, setError] = useState("");
   const [showGanti, setShowGanti] = useState(false);
+  // Absen yang sudah tercatat hari ini. null = masih diperiksa.
+  const [sudahAbsen, setSudahAbsen] = useState(null);
+  const hariIni = new Date().toDateString(); // berganti tanggal -> diperiksa ulang
+  const muatSudahAbsen = () =>
+    absenHariIni(session)
+      .then(setSudahAbsen)
+      .catch(() => setSudahAbsen({ Masuk: null, Pulang: null })); // tetap dicek lagi saat Kirim
+  useEffect(() => {
+    setSudahAbsen(null);
+    setHasil(null);
+    muatSudahAbsen();
+    const saatKembali = () => document.visibilityState === "visible" && muatSudahAbsen();
+    document.addEventListener("visibilitychange", saatKembali);
+    return () => document.removeEventListener("visibilitychange", saatKembali);
+  }, [session.id_karyawan, hariIni]); // eslint-disable-line react-hooks/exhaustive-deps
   // Host live tidak absen: penandanya ditulis server (gaji-admin) ke master_data tipe "host_live" saat jenis
   // gaji karyawan disimpan sebagai "Host live". null = belum diketahui (tampilan absen biasa).
   const [hostLive, setHostLive] = useState(null);
@@ -90,9 +105,11 @@ export function FormAbsen({ session, onLogout }) {
     setHasil(null);
     try {
       const res = await submitAbsen({ karyawan: session, tipe, lat: coords.lat, lng: coords.lng, settings, shift: shiftDipilih });
-      setHasil(res);
+      setHasil({ ...res, tipe });
+      await muatSudahAbsen();
     } catch (err) {
       setError(err.message || "Gagal mengirim absen.");
+      muatSudahAbsen();
     } finally {
       setSubmitting(false);
     }
@@ -191,17 +208,28 @@ export function FormAbsen({ session, onLogout }) {
           {hasil && (
             <div className="flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs px-3 py-2 rounded-lg">
               <CheckCircle2 size={14} className="flex-shrink-0 mt-0.5" />
-              Absen {tipe} berhasil! Jam {hasil.jam}{hasil.shift ? ` (Shift ${hasil.shift})` : ""} — {hasil.keterangan} (jarak {hasil.jarak} m).
+              Absen {hasil.tipe} berhasil! Jam {hasil.jam}{hasil.shift ? ` (Shift ${hasil.shift})` : ""} — {hasil.keterangan} (jarak {hasil.jarak} m).
+            </div>
+          )}
+
+          {sudahAbsen?.[tipe] && hasil?.tipe !== tipe && (
+            <div className="flex items-start gap-2 bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs px-3 py-2 rounded-lg">
+              <CheckCircle2 size={14} className="flex-shrink-0 mt-0.5" />
+              <div>
+                Anda sudah absen {tipe} hari ini jam {String(sudahAbsen[tipe].jam).slice(0, 5)}
+                {sudahAbsen[tipe].shift ? ` (Shift ${sudahAbsen[tipe].shift})` : ""}.
+                {tipe === "Masuk" && !sudahAbsen.Pulang && " Saat pulang nanti, pilih Pulang."}
+              </div>
             </div>
           )}
 
           <button
             onClick={kirim}
-            disabled={submitting || !coords}
+            disabled={submitting || !coords || !sudahAbsen || !!sudahAbsen[tipe]}
             className="w-full flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm py-3 rounded-lg"
           >
             {submitting && <Loader2 size={14} className="animate-spin" />}
-            {submitting ? "Mengirim…" : "Kirim Absen"}
+            {submitting ? "Mengirim…" : !sudahAbsen ? "Memeriksa…" : sudahAbsen[tipe] ? `Sudah Absen ${tipe}` : "Kirim Absen"}
           </button>
             </>
           )}

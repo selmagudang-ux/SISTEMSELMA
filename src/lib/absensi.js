@@ -377,6 +377,18 @@ export function daftarShift(settings) {
   ];
 }
 
+// Absen Masuk/Pulang milik satu karyawan pada HARI INI. Hasil: { Masuk: baris|null, Pulang: baris|null }.
+export async function absenHariIni(karyawan) {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const tanggal = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const rows =
+    (await sb(
+      `absensi?select=tipe,jam,shift,keterangan&id_karyawan=eq.${encodeURIComponent(karyawan.id_karyawan)}&entitas=eq.${encodeURIComponent(karyawan.entitas || entitasAbsensi())}&tanggal=eq.${tanggal}&tipe=in.(Masuk,Pulang)&order=jam.asc`
+    )) || [];
+  return { Masuk: rows.find((r) => r.tipe === "Masuk") || null, Pulang: rows.find((r) => r.tipe === "Pulang") || null };
+}
+
 // ---- Submit absen (Masuk/Pulang) — dipanggil dari halaman check-in publik ----
 // Menolak kalau di luar radius kantor (sama seperti sistem lama). "shift"
 // ({nama, jam_masuk, jam_pulang}) dipilih sendiri oleh karyawan di form absen
@@ -392,6 +404,11 @@ export async function submitAbsen({ karyawan, tipe, lat, lng, settings, shift })
     err.jarak = Math.round(jarak);
     throw err;
   }
+
+  // Satu kali Masuk dan satu kali Pulang per hari. Dicek ulang di sini (bukan hanya di tombol) supaya
+  // halaman yang dibuka di dua HP/tab tidak bisa mengirim dobel.
+  const sudah = (await absenHariIni(karyawan))[tipe];
+  if (sudah) throw new Error(`Anda sudah absen ${tipe} hari ini jam ${String(sudah.jam).slice(0, 5)}.`);
 
   const shiftDipakai = shift || daftarShift(settings)[0];
 
