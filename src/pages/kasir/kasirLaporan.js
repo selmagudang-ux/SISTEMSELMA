@@ -125,9 +125,9 @@ function petaBarangToko() {
 // dari/sampai = "YYYY-MM-DD" (hari WIB, inklusif). Role tanpa kasir.lihat_semua hanya melihat miliknya.
 // ringan = true: hanya kolom yang dibutuhkan untuk menjumlah omzet per hari (tanpa nama kasir/nomor) — hemat egress
 // untuk rentang panjang (mis. setahun di Dashboard).
-export async function muatRekapKasir({ session, dari, sampai, denganItem = true, denganBayar = true, denganShift = false, ringan = false }) {
+export async function muatRekapKasir({ session, dari, sampai, denganItem = true, denganBayar = true, denganShift = false, ringan = false, tanpaGrosir = false }) {
   const { awal, akhir } = batasIso(dari, sampai);
-  const kolom = ringan ? [T.id, T.waktu, T.status, T.total, T.totalRetur] : [T.id, T.nomor, T.waktu, T.status, T.total, T.totalRetur, T.kasirId, T.kasirNama, T.shiftId, "grosir_pesanan_id"];
+  const kolom = ringan ? [T.id, T.waktu, T.status, T.total, T.totalRetur, "grosir_pesanan_id"] : [T.id, T.nomor, T.waktu, T.status, T.total, T.totalRetur, T.kasirId, T.kasirNama, T.shiftId, "grosir_pesanan_id"];
   const q = [
     `select=${kolom.join(",")}`,
     `${T.waktu}=gte.${encodeURIComponent(awal)}`,
@@ -193,6 +193,17 @@ export async function muatRekapKasir({ session, dari, sampai, denganItem = true,
       else if (!punyaToko.has(id)) punyaToko.set(id, false);
     }
     for (const r of transaksi) if (punyaToko.get(r[T.id]) === false) r._grosir = true;
+  }
+  // tanpaGrosir: buang penjualan grosir (sudah punya laporan sendiri) beserta barang & pembayarannya.
+  if (tanpaGrosir) {
+    const eceran = transaksi.filter((r) => !r.grosir_pesanan_id && !r._grosir);
+    const idEceran = new Set(eceran.map((r) => r[T.id]));
+    return {
+      transaksi: eceran,
+      items: items.filter((it) => idEceran.has(it[I.trxId])),
+      pembayaran: pembayaran.filter((p) => idEceran.has(p[B.trxId])),
+      shift: shift || [],
+    };
   }
   return { transaksi, items, pembayaran, shift: shift || [] };
 }
@@ -394,20 +405,20 @@ export function hitungSinkronKeuangan({ keuangan = [], master = {}, dari, sampai
 // ---------- hook & rangkuman untuk Dashboard ----------
 // Satu kali tarik per perubahan rentang; hanya jalan kalau `aktif` (tab Toko Offline sedang dibuka).
 export function useRekapKasir(opsi, aktif = true) {
-  const { session, dari, sampai, denganItem = true, denganBayar = true, denganShift = false, ringan = false, versi = 0 } = opsi;
+  const { session, dari, sampai, denganItem = true, denganBayar = true, denganShift = false, ringan = false, versi = 0, tanpaGrosir = false } = opsi;
   const [state, setState] = useState({ memuat: false, error: "", data: null });
   useEffect(() => {
     if (!aktif || !dari || !sampai) return undefined;
     let batal = false;
     setState((s) => ({ ...s, memuat: true, error: "" }));
-    muatRekapKasir({ session, dari, sampai, denganItem, denganBayar, denganShift, ringan })
+    muatRekapKasir({ session, dari, sampai, denganItem, denganBayar, denganShift, ringan, tanpaGrosir })
       .then((raw) => !batal && setState({ memuat: false, error: "", data: olahRekap(raw) }))
       .catch((e) => !batal && setState({ memuat: false, error: e?.message || "Gagal memuat data kasir", data: null }));
     return () => {
       batal = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aktif, dari, sampai, denganItem, denganBayar, denganShift, ringan, versi, session?.id, session?.role]);
+  }, [aktif, dari, sampai, denganItem, denganBayar, denganShift, ringan, versi, tanpaGrosir, session?.id, session?.role]);
   return state;
 }
 

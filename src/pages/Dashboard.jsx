@@ -1,4 +1,4 @@
-import { useState, useMemo, Fragment } from "react";
+import { useState, useMemo, useEffect, Fragment } from "react";
 import {
   Camera, MapPin, Tag, Boxes, PackageCheck, ClipboardList,
   ShoppingCart, Wallet, TrendingUp, TrendingDown, Package, Warehouse, Store,
@@ -60,6 +60,9 @@ import KartuOperasionalEntitas, { urutEntitasPusat, KODE_GABUNGAN } from "./Dash
 import { useKeuanganRentang } from "../lib/useKeuanganRentang";
 import { PLATFORM_LABEL, PLATFORM_COLOR } from "./Penjualanmarketplace";
 import PanelBarangHabisPakai from "../components/PanelBarangHabisPakai";
+import { panggil as panggilPesananWeb } from "../lib/pesananWebApi";
+import { entitasBacaSaatIni } from "../lib/api";
+import { tanggalWib } from "./kasir/kasirApi";
 
 // Tab kecil di atas Dashboard — pisahkan ringkasan Gudang vs Penjualan vs
 // Keuangan vs Absensi supaya masing-masing tetap fokus (angka gudang tidak
@@ -2403,15 +2406,42 @@ function jumlahDalamRentang(list, dari, sampai, predikat) {
 // [dari, sampai] tertentu — pola sama seperti ringkasanGrosir() di lib/api.js
 // supaya kartu "Laporan Toko Offline" bisa dibaca sejajar dengan "Laporan
 // Grosir" (sama-sama omset + jumlah pesanan/entri).
+// Kasir ikut menulis baris Keuangan "Toko Offline · … — Kasir Shift N · nama". Omzetnya sudah dihitung dari
+// data kasir, jadi baris itu dilewati di sini supaya tidak dobel. Yang tersisa hanya input manual.
+function isInputManualOffline(t) {
+  return isEntriTokoOffline(t) && !/—\s*Kasir\b/.test(t.keterangan);
+}
+
 function ringkasanTokoOffline(keuanganTransaksi, dari, sampai) {
   const list = (keuanganTransaksi || []).filter((t) => {
-    if (!isEntriTokoOffline(t)) return false;
+    if (!isInputManualOffline(t)) return false;
     if (dari && t.tanggal < dari) return false;
     if (sampai && t.tanggal > sampai) return false;
     return true;
   });
   const omset = list.reduce((a, t) => a + (Number(t.jumlah) || 0), 0);
   return { omset, jumlahEntri: list.length };
+}
+
+// Asal angka omzet toko offline: kasir (eceran) dan input harian manual. Grosir ada di Laporan Grosir.
+function RincianSumber({ rinci }) {
+  if (!rinci) return null;
+  return (
+    <div className="mt-2 pt-2 border-t border-slate-800 space-y-0.5 text-[11px]">
+      {[
+        ["Kasir", rinci.kasir, rinci.trxKasir],
+        ["Input manual", rinci.manual, null],
+      ].map(([label, nilai, trx]) => (
+        <div key={label} className="flex justify-between gap-2">
+          <span className="text-slate-500">
+            {label}
+            {trx != null ? ` · ${trx} trx` : ""}
+          </span>
+          <span className="text-slate-300">{fmtRp(nilai)}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // Kartu ringkas "Hari Ini / Periode / Tahun" yang dipakai berulang di dalam
@@ -2428,6 +2458,7 @@ function MiniLaporanPeriode({ hariIniStr, periodeLabel, tahunTerpilih, harian, b
         {satuanLabel && (
           <div className="text-[11px] text-slate-500 mt-0.5">{harian.jumlahPesanan ?? harian.jumlahEntri} {satuanLabel}</div>
         )}
+        <RincianSumber rinci={harian.rinci} />
       </div>
       <div className="p-3">
         <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mb-1">
@@ -2437,6 +2468,7 @@ function MiniLaporanPeriode({ hariIniStr, periodeLabel, tahunTerpilih, harian, b
         {satuanLabel && (
           <div className="text-[11px] text-slate-500 mt-0.5">{bulanan.jumlahPesanan ?? bulanan.jumlahEntri} {satuanLabel}</div>
         )}
+        <RincianSumber rinci={bulanan.rinci} />
       </div>
       <div className="p-3">
         <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mb-1">
@@ -2446,7 +2478,116 @@ function MiniLaporanPeriode({ hariIniStr, periodeLabel, tahunTerpilih, harian, b
         {satuanLabel && (
           <div className="text-[11px] text-slate-500 mt-0.5">{tahunan.jumlahPesanan ?? tahunan.jumlahEntri} {satuanLabel}</div>
         )}
+        <RincianSumber rinci={tahunan.rinci} />
       </div>
+    </div>
+  );
+}
+
+// Laporan Pesanan Web (web jualan publik, tabel pesanan_web). Omzet = nilai barang (ongkir tidak ikut) dari
+// pesanan yang sudah Dikonfirmasi / Dikirim / Selesai. "Menunggu konfirmasi" dan Batal tidak dihitung.
+const STATUS_WEB = { baru: "Menunggu konfirmasi", dikonfirmasi: "Dikonfirmasi", dikirim: "Dikirim", selesai: "Selesai", batal: "Batal" };
+const BAYAR_WEB = { belum: "Belum bayar", menunggu_cek: "Bukti perlu dicek", lunas: "Lunas" };
+
+function LaporanPesananWeb({ periodeDari, periodeSampai, periodeLabel, tahunTerpilih, hariIniStr, onNavigate }) {
+  const [data, setData] = useState(null);
+  const [galat, setGalat] = useState("");
+  const ent = entitasBacaSaatIni();
+  const awalTahun = `${tahunTerpilih}-01-01`;
+  const sejak = periodeDari && periodeDari < awalTahun ? periodeDari : awalTahun;
+
+  useEffect(() => {
+    let batal = false;
+    setData(null);
+    setGalat("");
+    (async () => {
+      const semua = [];
+      const filter = `${ent ? `&entitas=eq.${encodeURIComponent(ent)}` : ""}&dibuat=gte.${encodeURIComponent(`${sejak}T00:00:00+07:00`)}`;
+      for (let offset = 0; ; offset += 1000) {
+        const rows = await panggilPesananWeb(`pesanan_web?select=id,nomor,nama,dibuat,status,bayar,total${filter}&order=dibuat.desc&limit=1000&offset=${offset}`);
+        semua.push(...rows);
+        if (rows.length < 1000) break;
+      }
+      if (!batal) setData(semua.map((p) => ({ ...p, tanggal: tanggalWib(p.dibuat) })));
+    })().catch((e) => !batal && setGalat(e.message));
+    return () => {
+      batal = true;
+    };
+  }, [ent, sejak]);
+
+  const ringkas = (dari, sampai) => {
+    const list = (data || []).filter(
+      (p) => ["dikonfirmasi", "dikirim", "selesai"].includes(p.status) && (!dari || p.tanggal >= dari) && (!sampai || p.tanggal <= sampai)
+    );
+    return { omset: list.reduce((a, p) => a + (Number(p.total) || 0), 0), jumlahPesanan: list.length };
+  };
+  const menunggu = (data || []).filter((p) => p.status === "baru").length;
+
+  return (
+    <div className="rounded-xl border border-slate-800 overflow-hidden mb-8">
+      <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="text-sm font-semibold flex items-center gap-2">
+          <ShoppingBag size={14} className="text-amber-400" /> Laporan Pesanan Web
+        </div>
+        <button
+          onClick={() => onNavigate && onNavigate("pesanan-web", "pesanan")}
+          className="text-[11px] font-medium text-sky-400 hover:text-sky-300 flex items-center gap-1"
+        >
+          Buka Pesanan Web <ArrowRight size={11} />
+        </button>
+      </div>
+      {galat ? (
+        <div className="p-4 text-xs text-red-300">{galat}</div>
+      ) : !data ? (
+        <div className="p-4 text-xs text-slate-500">Memuat…</div>
+      ) : (
+        <>
+          <div className="p-4">
+            <MiniLaporanPeriode
+              hariIniStr={hariIniStr}
+              periodeLabel={periodeLabel}
+              tahunTerpilih={tahunTerpilih}
+              harian={ringkas(hariIniStr, hariIniStr)}
+              bulanan={ringkas(periodeDari, periodeSampai)}
+              tahunan={ringkas(awalTahun, `${tahunTerpilih}-12-31`)}
+            />
+            <div className="mt-3 text-[11px] text-slate-500">
+              Nilai barang tanpa ongkir, dari pesanan yang sudah dikonfirmasi, dikirim, atau selesai.
+              {menunggu > 0 && <span className="text-amber-400"> {menunggu} pesanan menunggu konfirmasi.</span>}
+            </div>
+          </div>
+          {data.length === 0 ? (
+            <div className="p-6 border-t border-slate-800">
+              <EmptyState label="Belum ada pesanan web." />
+            </div>
+          ) : (
+            <div className="overflow-x-auto border-t border-slate-800">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-slate-500 border-b border-slate-800">
+                    {["Tanggal", "Nomor", "Pembeli", "Status", "Pembayaran"].map((h) => (
+                      <th key={h} className="px-4 py-2.5 font-medium">{h}</th>
+                    ))}
+                    <th className="px-4 py-2.5 font-medium text-right">Nilai Barang</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.slice(0, 10).map((p) => (
+                    <tr key={p.id} className="border-b border-slate-800/60 last:border-0">
+                      <td className="px-4 py-2.5 whitespace-nowrap">{formatTanggalID(p.tanggal)}</td>
+                      <td className="px-4 py-2.5 font-mono text-xs">{p.nomor}</td>
+                      <td className="px-4 py-2.5">{p.nama}</td>
+                      <td className="px-4 py-2.5 text-slate-400">{STATUS_WEB[p.status] || p.status}</td>
+                      <td className="px-4 py-2.5 text-slate-400">{BAYAR_WEB[p.bayar] || p.bayar}</td>
+                      <td className="px-4 py-2.5 text-right font-medium text-amber-400">{fmtRp(p.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -2470,7 +2611,7 @@ function jenisEntriTokoOffline(keterangan) {
 // tetap terjumlah sejajar.
 function riwayatHarianTokoOffline(keuanganTransaksi, limit = 10) {
   const map = new Map();
-  (keuanganTransaksi || []).filter(isEntriTokoOffline).forEach((t) => {
+  (keuanganTransaksi || []).filter(isInputManualOffline).forEach((t) => {
     const row = map.get(t.tanggal) || { tanggal: t.tanggal, cash: 0, cashless: 0, jumlahEntri: 0 };
     const jenis = jenisEntriTokoOffline(t.keterangan);
     if (jenis === "Cash") row.cash += Number(t.jumlah) || 0;
@@ -2672,6 +2813,7 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
   const STORE_SELMA_TABS = [
     { key: "grosir", label: "Laporan Grosir", icon: Store },
     { key: "toko-offline", label: "Laporan Toko Offline", icon: LayoutGrid },
+    { key: "pesanan-web", label: "Laporan Pesanan Web", icon: ShoppingBag },
   ];
 
   // Tab toko yang aktif di kartu Marketplace — pola pill-tab sama persis
@@ -2745,9 +2887,9 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
   const mulaiKasir = useTanggalMulaiKasir(aktifTO);
   const tanggalMulai = mulaiKasir.tanggal; // null = kasir belum pernah dipakai
   const aktifKasir = aktifTO && mulaiKasir.siap && !!tanggalMulai;
-  const rekapTahun = useRekapKasir({ session: sesiKasir, dari: periodeDari && periodeDari < awalTahunTerpilih ? periodeDari : awalTahunTerpilih, sampai: periodeSampai && periodeSampai > akhirTahunTerpilih ? periodeSampai : akhirTahunTerpilih, denganItem: false, denganBayar: false, ringan: true }, aktifKasir);
-  const rekapRiwayat = useRekapKasir({ session: sesiKasir, dari: tambahHari(hariWib, -13), sampai: hariWib, denganItem: false, denganBayar: true }, aktifKasir);
-  const rekapBulan = useRekapKasir({ session: sesiKasir, dari: periodeDari, sampai: periodeSampai, denganItem: true, denganBayar: false }, aktifKasir);
+  const rekapTahun = useRekapKasir({ session: sesiKasir, dari: periodeDari && periodeDari < awalTahunTerpilih ? periodeDari : awalTahunTerpilih, sampai: periodeSampai && periodeSampai > akhirTahunTerpilih ? periodeSampai : akhirTahunTerpilih, denganItem: false, denganBayar: false, ringan: true, tanpaGrosir: true }, aktifKasir);
+  const rekapRiwayat = useRekapKasir({ session: sesiKasir, dari: tambahHari(hariWib, -13), sampai: hariWib, denganItem: false, denganBayar: true, tanpaGrosir: true }, aktifKasir);
+  const rekapBulan = useRekapKasir({ session: sesiKasir, dari: periodeDari, sampai: periodeSampai, denganItem: true, denganBayar: false, tanpaGrosir: true }, aktifKasir);
   const memuatKasir = aktifKasir && (rekapTahun.memuat || rekapRiwayat.memuat || rekapBulan.memuat);
   const errorKasir = rekapTahun.error || rekapRiwayat.error || rekapBulan.error;
 
@@ -2756,9 +2898,15 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
     const lama = ringkasanTokoOffline(keuanganTransaksi, dari, sampai);
     const dariKasir = tanggalMulai && dari < tanggalMulai ? tanggalMulai : dari;
     const hari = tanggalMulai && dariKasir <= sampai ? (rekap.data?.harian || []).filter((h) => h.tanggal >= dariKasir && h.tanggal <= sampai) : [];
+    const jumlah = (kunci) => hari.reduce((a, h) => a + (h[kunci] || 0), 0);
     return {
-      omset: lama.omset + hari.reduce((a, h) => a + h.bersih, 0),
-      jumlahEntri: hari.reduce((a, h) => a + h.jumlah, 0),
+      omset: lama.omset + jumlah("bersih"),
+      jumlahEntri: jumlah("jumlah"),
+      rinci: {
+        kasir: jumlah("bersih"),
+        trxKasir: jumlah("jumlah"),
+        manual: lama.omset,
+      },
     };
   };
   const laporanTokoOfflineHarian = ringkasanTO(rekapRiwayat, hariWib, hariWib);
@@ -2769,7 +2917,7 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
   const riwayatHarianTO = (() => {
     const peta = new Map();
     const ambil = (tanggal) => {
-      if (!peta.has(tanggal)) peta.set(tanggal, { tanggal, cash: 0, cashless: 0, retur: 0, total: 0, jumlahTrx: null });
+      if (!peta.has(tanggal)) peta.set(tanggal, { tanggal, cash: 0, cashless: 0, retur: 0, total: 0, jumlahTrx: null, kasir: 0, manual: 0 });
       return peta.get(tanggal);
     };
     for (const r of riwayatHarianTokoOffline(keuanganTransaksi, 400)) {
@@ -2777,6 +2925,7 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
       x.cash += r.cash;
       x.cashless += r.cashless;
       x.total += r.cash + r.cashless;
+      x.manual += r.cash + r.cashless;
     }
     for (const h of rekapRiwayat.data?.harian || []) {
       if (!tanggalMulai || h.tanggal < tanggalMulai) continue;
@@ -2785,6 +2934,7 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
       x.cashless += h.cashless;
       x.retur += h.retur;
       x.total += h.bersih;
+      x.kasir += h.bersih;
       x.jumlahTrx = h.jumlah;
     }
     return [...peta.values()].sort((a, b) => (a.tanggal < b.tanggal ? 1 : a.tanggal > b.tanggal ? -1 : 0)).slice(0, 10);
@@ -3550,7 +3700,7 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
             {errorKasir && <div className="mt-3 text-[11px] text-red-300">Data kasir gagal dimuat: {errorKasir}</div>}
             {tanggalMulai && (
               <div className="mt-3 text-[11px] text-slate-500">
-                Omzet kasir (bersih setelah retur, tanpa void) dihitung mulai {formatTanggalID(tanggalMulai)}, ditambah input harian manual toko offline.
+                Omzet kasir (bersih setelah retur, tanpa void) dihitung mulai {formatTanggalID(tanggalMulai)}, ditambah input harian manual toko offline. Penjualan grosir tidak ikut (lihat Laporan Grosir).
               </div>
             )}
           </div>
@@ -3571,6 +3721,7 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
               <EmptyState label="Belum ada penjualan toko offline." />
             </div>
           ) : (
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-slate-500 border-b border-slate-800">
@@ -3578,6 +3729,8 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
                   <th className="px-4 py-2.5 font-medium text-right">Cash</th>
                   <th className="px-4 py-2.5 font-medium text-right">Cashless</th>
                   <th className="px-4 py-2.5 font-medium text-right">Retur</th>
+                  <th className="px-4 py-2.5 font-medium text-right">Kasir</th>
+                  <th className="px-4 py-2.5 font-medium text-right">Input Manual</th>
                   <th className="px-4 py-2.5 font-medium text-right">Total</th>
                 </tr>
               </thead>
@@ -3591,11 +3744,14 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
                     <td className="px-4 py-2.5 text-right text-slate-300">{fmtRp(r.cash)}</td>
                     <td className="px-4 py-2.5 text-right text-slate-300">{fmtRp(r.cashless)}</td>
                     <td className="px-4 py-2.5 text-right text-slate-500">{r.retur ? fmtRp(r.retur) : "—"}</td>
+                    <td className="px-4 py-2.5 text-right text-slate-300">{r.kasir ? fmtRp(r.kasir) : "—"}</td>
+                    <td className="px-4 py-2.5 text-right text-slate-300">{r.manual ? fmtRp(r.manual) : "—"}</td>
                     <td className="px-4 py-2.5 text-right font-medium text-amber-400">{fmtRp(r.total)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
 
@@ -3664,6 +3820,17 @@ function DashboardPenjualan({ namaStore = "Store Selma", pesananGrosir, pembayar
           </div>
         )}
         </>
+      )}
+
+      {tabStoreSelma === "pesanan-web" && (
+        <LaporanPesananWeb
+          periodeDari={periodeDari}
+          periodeSampai={periodeSampai}
+          periodeLabel={periodeLabel}
+          tahunTerpilih={tahunTerpilih}
+          hariIniStr={hariIniStr}
+          onNavigate={onNavigate}
+        />
       )}
 
         </div>
