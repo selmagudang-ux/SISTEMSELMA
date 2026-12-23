@@ -140,6 +140,25 @@ function NavNode({ node, active, expanded, toggle, go, badges }) {
   );
 }
 
+// Topi Natal di atas logo, hanya tanggal 24–25 Desember (coba di tanggal lain: ?topi=1).
+function musimTopi() {
+  const kini = new Date();
+  const natal = kini.getMonth() === 11 && (kini.getDate() === 24 || kini.getDate() === 25);
+  return natal || new URLSearchParams(window.location.search).has("topi");
+}
+
+// Topi di pojok kiri atas logo.
+function TopiNatal() {
+  if (!musimTopi()) return null;
+  return (
+    <svg viewBox="-2 -2 45 30" aria-hidden="true" className="absolute -top-3 -left-[21px] w-[38px] max-w-none -rotate-[28deg] -scale-x-100 pointer-events-none">
+      <path d="M2 20C5 6 16-2 28 3c4 2 6 7 6 12l-5-2c-2-3-4-3-5 7z" fill="#d32f2f" />
+      <rect x="0" y="18" width="27" height="7" rx="3.5" fill="#fff" />
+      <circle cx="34" cy="16" r="4.5" fill="#fff" />
+    </svg>
+  );
+}
+
 // Ganti label grup "Store Selma" (key "store-selma-group") dengan label PT akun yang login.
 function gantiLabelStore(nodes, label) {
   return nodes.map((n) => {
@@ -212,10 +231,11 @@ export default function Sidebar({
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         } lg:translate-x-0`}
       >
-        <div className="flex items-center justify-between gap-2.5 px-5 py-4">
+        <div className="flex items-center justify-between gap-2.5 px-5 pt-5 pb-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-md-md bg-md-primary flex items-center justify-center flex-shrink-0">
+            <div className="relative w-10 h-10 rounded-md-md bg-md-primary flex items-center justify-center flex-shrink-0">
               <Warehouse size={19} className="text-md-on-primary" />
+              <TopiNatal />
             </div>
             <div className="min-w-0">
               {user ? (

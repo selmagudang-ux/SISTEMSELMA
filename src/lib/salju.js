@@ -50,6 +50,8 @@ export function pasangSalju() {
     return;
   }
 
+  pasangUcapan(`Selamat Natal dan Tahun Baru ${des ? kini.getFullYear() + 1 : kini.getFullYear()}`, "#7f1d1d");
+
   const butir = Array.from({ length: lebar < 640 ? Math.round(JUMLAH / 2) : JUMLAH }, () => ({
     x: Math.random() * lebar,
     y: Math.random() * tinggi,
@@ -140,6 +142,8 @@ function pasangUcapan(teks, latar) {
     "width:max-content;max-width:90vw;text-align:center;padding:8px 18px;border-radius:999px;" +
     `background:${latar};color:#fde68a;font-weight:700;font-size:14px`;
   document.body.appendChild(ucapan);
+  // Ucapan hilang sendiri setelah 10 detik; animasinya tetap jalan.
+  setTimeout(() => ucapan.remove(), 10000);
 }
 
 // ---------- Idul Fitri ----------
