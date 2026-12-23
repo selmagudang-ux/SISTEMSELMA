@@ -168,7 +168,8 @@ export default function Penggajian({ session, master, showToast }) {
   // keluar dari rekening milik perusahaan itu — server menolak rekening perusahaan lain.
   const [ent, setEnt] = useState(() => entitasAbsensi());
   const kodeHolding = kodeHoldingPasti(master?.entitas, master?.entitas_set);
-  const daftarPT = (master?.entitas || []).filter((e) => e.kode !== kodeHolding);
+  // Pusat (Holding) ikut muncul kalau akun sedang berada di Pusat (dipilih di kanan atas).
+  const daftarPT = (master?.entitas || []).filter((e) => e.kode !== kodeHolding || e.kode === session?.entitas);
   const bolehPilihPT = session?.role === "superappa" && daftarPT.length > 1;
   const namaPT = (master?.entitas || []).find((e) => e.kode === ent)?.label || ent;
   const rekeningList = useMemo(

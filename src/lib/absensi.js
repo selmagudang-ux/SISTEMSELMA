@@ -41,8 +41,10 @@ export function entitasAbsensi() {
   if (admin) {
     if (admin.role === "superappa") {
       try {
-        const pilih = sessionStorage.getItem(PILIHAN_ENTITAS_KEY);
-        if (pilih) return pilih;
+        // Disimpan sebagai "PT di kanan atas|PT pilihan". Kalau PT di kanan atas sudah diganti,
+        // pilihan lama tidak berlaku lagi dan halaman mengikuti PT yang baru.
+        const [ptAtas, pilih] = String(sessionStorage.getItem(PILIHAN_ENTITAS_KEY) || "").split("|");
+        if (pilih && ptAtas === admin.entitas) return pilih;
       } catch { /* abaikan */ }
     }
     return admin.entitas || ENTITAS_BAWAAN;
@@ -53,7 +55,7 @@ export function entitasAbsensi() {
 // Dipakai halaman Absensi (khusus Super Appa) untuk berpindah perusahaan.
 export function pilihEntitasAbsensi(kode) {
   try {
-    if (kode) sessionStorage.setItem(PILIHAN_ENTITAS_KEY, kode);
+    if (kode) sessionStorage.setItem(PILIHAN_ENTITAS_KEY, `${bacaSesi(SESSION_ADMIN_KEY)?.entitas}|${kode}`);
     else sessionStorage.removeItem(PILIHAN_ENTITAS_KEY);
   } catch { /* abaikan */ }
 }

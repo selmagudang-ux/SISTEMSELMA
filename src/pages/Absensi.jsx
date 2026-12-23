@@ -77,7 +77,8 @@ export default function Absensi({ sub, showToast, session, master }) {
   // (lintas perusahaan) memilih perusahaan yang dikelola lewat dropdown di kanan atas.
   const [ent, setEnt] = useState(() => entitasAbsensi());
   const kodeHolding = kodeHoldingPasti(master?.entitas, master?.entitas_set);
-  const daftarPT = (master?.entitas || []).filter((e) => e.kode !== kodeHolding);
+  // Pusat (Holding) ikut muncul kalau akun sedang berada di Pusat (dipilih di kanan atas).
+  const daftarPT = (master?.entitas || []).filter((e) => e.kode !== kodeHolding || e.kode === session?.entitas);
   const bolehPilih = role === "superappa" && daftarPT.length > 1;
   const namaPT = (master?.entitas || []).find((e) => e.kode === ent)?.label || ent;
   const ganti = (kode) => {
