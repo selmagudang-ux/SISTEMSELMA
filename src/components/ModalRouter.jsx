@@ -1996,6 +1996,12 @@ export default function ModalRouter({
         (d.pesanan_id_terkait === p.id ||
           (d.keterangan || "").match(/pesanan\s+(\S+)/i)?.[1] === p.nomor_pesanan)
     );
+    const cairKePesanan = riwayatBayar
+      .filter((b) => b.metode_bayar === "Marketplace")
+      .reduce((a, b) => a + (Number(b.jumlah) || 0), 0);
+    const danaCair =
+      cairKePesanan +
+      masukDeposit.filter((d) => /kelebihan/i.test(d.keterangan || "")).reduce((a, d) => a + Number(d.jumlah), 0);
     const dibatalkan = p.status === "Batal";
     return (
       <ModalShell title={`Pesanan ${p.nomor_pesanan}`} onClose={close}>
@@ -2128,6 +2134,21 @@ export default function ModalRouter({
                   <div className="text-sky-400 font-medium flex-shrink-0 ml-2">+{fmtRp(d.jumlah)}</div>
                 </div>
               ))}
+              {/* Ringkasan: dana cair = dipakai bayar (Marketplace) + kelebihan yang masuk deposit. */}
+              {!dibatalkan && danaCair > 0 && (
+                <div className="px-3 py-2 border-t border-slate-800 bg-slate-950 space-y-1 text-xs">
+                  {[
+                    ["Dana Cair", danaCair, "text-emerald-400"],
+                    ["Dipakai bayar pesanan ini", cairKePesanan, "text-slate-200"],
+                    ["Masuk Deposit", danaCair - cairKePesanan, "text-sky-400"],
+                  ].map(([label, nilai, warna]) => (
+                    <div key={label} className="flex items-center justify-between">
+                      <span className="text-slate-500">{label}</span>
+                      <span className={`font-semibold ${warna}`}>{fmtRp(nilai)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}
