@@ -1988,6 +1988,14 @@ export default function ModalRouter({
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     const totalDibayar = totalDibayarPesanan(p.id, pembayaranGrosir);
     const sisaHutang = sisaHutangPesanan(p, pembayaranGrosir);
+    // Saldo yang masuk deposit dari pesanan ini (termasuk hasil edit pesanan, yang hanya menyebut nomornya).
+    const masukDeposit = (depositGrosir || []).filter(
+      (d) =>
+        d.pelanggan_id === p.pelanggan_id &&
+        Number(d.jumlah) > 0 &&
+        (d.pesanan_id_terkait === p.id ||
+          (d.keterangan || "").match(/pesanan\s+(\S+)/i)?.[1] === p.nomor_pesanan)
+    );
     const dibatalkan = p.status === "Batal";
     return (
       <ModalShell title={`Pesanan ${p.nomor_pesanan}`} onClose={close}>
@@ -2069,7 +2077,7 @@ export default function ModalRouter({
           ))}
         </div>
 
-        {riwayatBayar.length > 0 && (
+        {(riwayatBayar.length > 0 || masukDeposit.length > 0) && (
           <>
             <div className="text-xs text-slate-500 mb-1.5">Riwayat Pembayaran</div>
             <div className="rounded-lg border border-slate-800 overflow-hidden mb-3">
@@ -2108,6 +2116,16 @@ export default function ModalRouter({
                       </button>
                     )}
                   </div>
+                </div>
+              ))}
+              {/* Kelebihan dari pesanan ini yang masuk ke saldo deposit pelanggan. */}
+              {masukDeposit.map((d) => (
+                <div key={d.id} className="flex items-center justify-between px-3 py-2 text-sm bg-slate-900 border-t border-slate-800">
+                  <div className="min-w-0">
+                    <div className="text-slate-200 text-xs">{new Date(d.created_at).toLocaleString("id-ID")}</div>
+                    <div className="text-[11px] text-sky-400">Masuk Deposit</div>
+                  </div>
+                  <div className="text-sky-400 font-medium flex-shrink-0 ml-2">+{fmtRp(d.jumlah)}</div>
                 </div>
               ))}
             </div>
