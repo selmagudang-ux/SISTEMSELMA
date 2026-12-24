@@ -6594,6 +6594,7 @@ export default function ModalRouter({
     const qtyFisik = modal.qtyFisik;
     const stokSistem = s.stok || 0;
     const selisih = qtyFisik - stokSistem;
+    const bolehOpname = bisa(session?.role, "stok.opname");
     return (
       <ModalShell title="Sesuaikan Stok — Stok Opname" onClose={close}>
         <div className="mb-3 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2">
@@ -6624,6 +6625,9 @@ export default function ModalRouter({
           Stok sistem SKU ini akan diubah jadi <span className="text-amber-400 font-medium">{qtyFisik}</span> sesuai
           hasil hitung fisik (stok opname), dan perubahannya dicatat otomatis di Riwayat Stok.
         </p>
+        {!bolehOpname && (
+          <p className="text-xs text-red-400 mb-3">Akun Anda tidak diizinkan mengubah stok. Laporkan hasil hitung ke owner atau superadmin.</p>
+        )}
         <div className="flex gap-2">
           <button
             onClick={close}
@@ -6633,7 +6637,7 @@ export default function ModalRouter({
             Batal
           </button>
           <button
-            disabled={saving}
+            disabled={saving || !bolehOpname}
             onClick={() =>
               run(async () => {
                 await sb("stock_history", {

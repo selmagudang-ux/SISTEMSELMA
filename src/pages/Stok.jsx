@@ -820,7 +820,10 @@ function RiwayatStok({ stockHistory }) {
                   <td className="px-4 py-2.5 text-slate-400">{h.qty_before}</td>
                   <td className="px-4 py-2.5">{h.qty_change > 0 ? `+${h.qty_change}` : h.qty_change}</td>
                   <td className="px-4 py-2.5 font-semibold">{h.qty_after}</td>
-                  <td className="px-4 py-2.5 text-slate-500 text-xs">{h.note || "—"}</td>
+                  <td className="px-4 py-2.5 text-slate-500 text-xs">
+                    {h.note || "—"}
+                    {h.oleh && <div className="text-amber-400">oleh {decodeURIComponent(h.oleh)}</div>}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -779,6 +779,7 @@ export const GRUP_AKSI = [
   {
     grup: "Stok & Restock",
     aksi: [
+      { key: "stok.opname", label: "Mengubah stok lewat Stok Opname", bawaan: dari("owner", "superadmin") },
       { key: "stok.ajukan_restock", label: "Mengajukan restock (Stok & Rak)", bawaan: dari("gudang", "owner", "superadmin") },
       { key: "stok.transfer_entitas", label: "Transfer barang antar entitas (kirim / terima)", bawaan: dari("gudang", "superadmin") },
       { key: "stok.minta_entitas", label: "Meminta barang ke entitas lain (Permintaan Stok)", bawaan: dari("gudang", "superadmin") },
