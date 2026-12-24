@@ -16,7 +16,7 @@ const tgl = (v) =>
   (v ? new Date(v) : new Date()).toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
 
 // pesanan: [{nomor_pesanan, tanggal, created_at, total, dibayar, sisa, items:[{nama_produk, qty, harga, subtotal}]}]
-export function buatPdfInvoice({ jenis, namaUsaha, alamat = [], pelanggan, pesanan, rekeningLabel }) {
+export function buatPdfInvoice({ jenis, namaUsaha, alamat = [], pelanggan, pesanan, rekeningLabel, terpakai = [], bayar = {} }) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   let y = M;
 
@@ -107,6 +107,11 @@ export function buatPdfInvoice({ jenis, namaUsaha, alamat = [], pelanggan, pesan
       ringkas("Sisa tagihan", fmtRp(ps.sisa), true);
     } else {
       if (ps.total_pesanan != null) ringkas("Total pesanan", fmtRp(ps.total_pesanan));
+      if (bayar[ps.nomor_pesanan]) {
+        doc.setFont("helvetica", "normal");
+        teks(`Dibayar: ${bayar[ps.nomor_pesanan]}`, kolom.sub, { align: "right" });
+        y += 4.8;
+      }
       ringkas("Dana dicairkan", fmtRp(ps.sisa), true);
     }
     y += 5;
@@ -126,6 +131,24 @@ export function buatPdfInvoice({ jenis, namaUsaha, alamat = [], pelanggan, pesan
   if (rekeningLabel) {
     teks(jenis === "penagihan" ? `Pembayaran ke: ${rekeningLabel}` : `Dana dikirim dari: ${rekeningLabel}`, M);
     y += 5;
+  }
+  if (terpakai.length) {
+    y += 2;
+    baru(12);
+    doc.setFont("helvetica", "bold");
+    teks("Kelebihan yang sudah dipakai (tidak masuk total):", M);
+    y += 5;
+    doc.setFont("helvetica", "normal");
+    terpakai.forEach((t) => {
+      const pakai = t.dipakai.map((d) => `${d.nomor_pesanan} (${fmtRp(d.jumlah)})`).join(", ");
+      const rinci = t.dipakai.filter((d) => bayar[d.nomor_pesanan]).map((d) => ` [${d.nomor_pesanan}: ${bayar[d.nomor_pesanan]}]`).join("");
+      const isi = doc.splitTextToSize(`${t.nomor_pesanan}: ${fmtRp(t.jumlah)}, dipakai bayar ${pakai}${rinci}`, W - M * 2);
+      baru(isi.length * 4.5);
+      doc.text(isi, M, y);
+      y += isi.length * 4.5;
+    });
+    y += 3;
+    baru(6);
   }
   teks(
     jenis === "penagihan"

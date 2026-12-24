@@ -31,13 +31,13 @@ export function linkWa(wa, pesan) {
   return `https://wa.me/${nomorWaLink(wa)}?text=${encodeURIComponent(pesan)}`;
 }
 
-const rincianBaris = (baris, items) =>
+const rincianBaris = (baris, items, bayar = {}) =>
   baris
     .map((b, i) => {
       const brg = ((items || {})[b.id] || [])
         .map((d) => `   - ${d.nama_produk} ${d.qty} x ${fmtRp(d.harga)} = ${fmtRp(d.subtotal)}`)
         .join("\n");
-      return `${i + 1}. *${b.nomor_pesanan}* (${tglId(b.tanggal || b.created_at)})${brg ? `\n${brg}` : ""}\n   Sisa: ${fmtRp(b.sisa)}`;
+      return `${i + 1}. *${b.nomor_pesanan}* (${tglId(b.tanggal || b.created_at)})${brg ? `\n${brg}` : ""}${bayar[b.nomor_pesanan] ? `\n   Dibayar: ${bayar[b.nomor_pesanan]}` : ""}\n   Sisa: ${fmtRp(b.sisa)}`;
     })
     .join("\n\n");
 
@@ -63,9 +63,11 @@ export function susunPesanTagihan({ namaUsaha, pelanggan, baris, rekeningLabel, 
 }
 
 // baris: [{nomor_pesanan, created_at, sisa}] dari rincianDepositPelanggan
-export function susunPesanPencairan({ namaUsaha, pelanggan, baris, rekeningLabel, items }) {
+export function susunPesanPencairan({ namaUsaha, pelanggan, baris, rekeningLabel, items, terpakai = [], bayar = {} }) {
   const total = baris.reduce((a, b) => a + (Number(b.sisa) || 0), 0);
-  const rincian = rincianBaris(baris, items);
+  const rincian = rincianBaris(baris, items, bayar);
+  // Pesanan yang memakai deposit tapi tidak ada di rincian di atas.
+  const viaDeposit = Object.entries(bayar).filter(([no]) => terpakai.some((t) => t.dipakai.some((d) => d.nomor_pesanan === no)) && !baris.some((b) => b.nomor_pesanan === no));
   return [
     `*INVOICE PENCAIRAN*`,
     namaUsaha,
@@ -77,6 +79,12 @@ export function susunPesanPencairan({ namaUsaha, pelanggan, baris, rekeningLabel
     rincian,
     ``,
     `*Total pencairan: ${fmtRp(total)}*`,
+    terpakai.length
+      ? `\nKelebihan yang sudah dipakai (tidak masuk total):\n${terpakai
+          .map((t) => `- *${t.nomor_pesanan}*: ${fmtRp(t.jumlah)}, dipakai bayar ${t.dipakai.map((d) => `${d.nomor_pesanan} (${fmtRp(d.jumlah)})`).join(", ")}`)
+          .join("\n")}`
+      : "",
+    viaDeposit.length ? `\nPembayaran pesanan tersebut:\n${viaDeposit.map(([no, r]) => `- ${no}: ${r}`).join("\n")}` : "",
     rekeningLabel ? `\nDana dikirim dari: ${rekeningLabel}` : "",
     ``,
     `Mohon dicek kembali. Terima kasih 🙏`,
@@ -100,7 +108,7 @@ export function TombolKirimWa({ onClick, disabled }) {
 }
 
 // jenis: "penagihan" | "pencairan"
-export function InvoiceWaModal({ jenis, pelanggan, baris, master, onClose }) {
+export function InvoiceWaModal({ jenis, pelanggan, baris, terpakai, bayar, master, onClose }) {
   const namaUsaha = namaUsahaEntitas(master, entitasSesi());
   const daftarRekening = rekeningEntitasSesi(master);
   const rekeningOptions = [
@@ -141,9 +149,9 @@ export function InvoiceWaModal({ jenis, pelanggan, baris, master, onClose }) {
 
   const susun = jenis === "penagihan" ? susunPesanTagihan : susunPesanPencairan;
   const otomatis = useMemo(
-    () => susun({ namaUsaha, pelanggan, baris, rekeningLabel, items: detail }),
+    () => susun({ namaUsaha, pelanggan, baris, rekeningLabel, items: detail, terpakai, bayar }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [namaUsaha, pelanggan, baris, rekeningLabel, jenis, detail]
+    [namaUsaha, pelanggan, baris, rekeningLabel, jenis, detail, terpakai, bayar]
   );
   // Teks bisa diedit admin; kalau pilihan rekening berubah, teks disusun ulang.
   const [edit, setEdit] = useState(null);
@@ -161,6 +169,8 @@ export function InvoiceWaModal({ jenis, pelanggan, baris, master, onClose }) {
       alamat: alamatEntitas(master, entitasSesi()),
       pelanggan,
       rekeningLabel,
+      terpakai,
+      bayar,
       pesanan: baris.map((b) => ({ ...b, items: (detail || {})[b.id] || [] })),
     });
     return { blob, nama, file: new File([blob], nama, { type: "application/pdf" }) };

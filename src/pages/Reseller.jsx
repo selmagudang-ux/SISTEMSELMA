@@ -6,7 +6,7 @@ import { PageHeader, EmptyState, Field, SearchableSelect, inputClass, Badge, Mod
 import {
   sb, sbAll, fmtRp, nextKode, sisaHutangPesanan, totalHutangPerPelanggan, totalDepositPerPelanggan, pelangganDenganWa, hitungStatusBayar, todayDDMMYYYY,
   daftarTujuanPencairan, cariTujuanPencairan, tujuanPencairanDefault, ingatTujuanPencairan,
-  rincianDepositPelanggan, totalDibayarPesanan, entitasSesi, namaUsahaEntitas, alamatEntitas,
+  rincianDepositPelanggan, kelebihanTerpakai, totalDibayarPesanan, entitasSesi, namaUsahaEntitas, alamatEntitas,
 } from "../lib/api";
 import { buatPdfRiwayat } from "../lib/PdfInvoice";
 import { InvoiceWaModal, TombolKirimWa } from "../components/InvoiceWa";
@@ -335,6 +335,7 @@ function PencairanDanPenagihanReseller({
           pesananCekout={pesananCekout}
           pelangganGrosir={pelangganGrosir}
           depositGrosir={depositGrosir}
+          pembayaranGrosir={pembayaranGrosir}
           setModal={setModal}
           onKirimWa={setInvoiceWa}
         />
@@ -366,6 +367,8 @@ function PencairanDanPenagihanReseller({
           jenis={invoiceWa.jenis}
           pelanggan={invoiceWa.pelanggan}
           baris={invoiceWa.baris}
+          terpakai={invoiceWa.terpakai}
+          bayar={invoiceWa.bayar}
           master={master}
           onClose={() => setInvoiceWa(null)}
         />
@@ -852,7 +855,7 @@ function PenagihanHutangReseller({ pesananReseller, pelangganGrosir, pembayaranG
 // "Reseller Checkout Toko Gudang", sumber dana/rekening bebas dipilih),
 // bukan pemasukan seperti Penagihan Hutang.
 // =========================================================
-function PencairanResellerCekout({ pesananCekout, pelangganGrosir, depositGrosir, setModal, onKirimWa }) {
+function PencairanResellerCekout({ pesananCekout, pelangganGrosir, depositGrosir, pembayaranGrosir, setModal, onKirimWa }) {
   const [q, setQ] = useState("");
   const depositMap = totalDepositPerPelanggan(depositGrosir);
   const pelangganCekoutIds = new Set((pesananCekout || []).map((p) => p.pelanggan_id));
@@ -921,6 +924,20 @@ function PencairanResellerCekout({ pesananCekout, pelangganGrosir, depositGrosir
                   onKirimWa({
                     jenis: "pencairan",
                     pelanggan: x.pelanggan,
+                    // Pesanan yang dibayar (sebagian) pakai deposit -> "Marketplace Rp x + Deposit Rp y".
+                    bayar: Object.fromEntries(
+                      pesananCekout
+                        .filter((c) => c.pelanggan_id === x.pelanggan.id)
+                        .flatMap((c) => {
+                          const per = {};
+                          (pembayaranGrosir || [])
+                            .filter((b) => b.pesanan_id === c.id)
+                            .forEach((b) => (per[b.metode_bayar || "Lainnya"] = (per[b.metode_bayar || "Lainnya"] || 0) + (Number(b.jumlah) || 0)));
+                          if (!per.Deposit) return [];
+                          return [[c.nomor_pesanan, Object.entries(per).map(([m, j]) => `${m} ${fmtRp(j)}`).join(" + ")]];
+                        })
+                    ),
+                    terpakai: kelebihanTerpakai(x.pelanggan.id, depositGrosir, pesananCekout),
                     // Rincian yang sama dengan daftar di form Cairkan (sisa per pesanan, terlama dulu).
                     baris: rincianDepositPelanggan(x.pelanggan.id, depositGrosir, pesananCekout).map((b) => {
                       const ps = pesananCekout.find((c) => c.nomor_pesanan === b.nomor_pesanan);

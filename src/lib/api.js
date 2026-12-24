@@ -1459,6 +1459,46 @@ export function rincianDepositPelanggan(pelangganId, depositList, pesananList) {
   return hasil;
 }
 
+// Kelebihan yang SUDAH HABIS dipakai bayar pesanan sejak pencairan tunai terakhir,
+// untuk ditampilkan di invoice pencairan (tidak ikut total). Urutan potong sama
+// dengan rincianDepositPelanggan (terlama dulu).
+// Hasil: [{nomor_pesanan, jumlah, dipakai: [{nomor_pesanan, jumlah}]}]
+export function kelebihanTerpakai(pelangganId, depositList, pesananList) {
+  const rows = (depositList || [])
+    .filter((d) => d.pelanggan_id === pelangganId)
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const nomor = (d) => {
+    const dariKet = (d.keterangan || "").match(/pesanan\s+(\S+)/i)?.[1];
+    const ps = (pesananList || []).find((x) => x.id === d.pesanan_id_terkait);
+    return ps?.nomor_pesanan || dariKet || d.nomor_deposit || "Deposit";
+  };
+  const dipakaiBayar = (d) => /^dipakai/i.test(d.keterangan || "");
+  const cairTerakhir = Math.max(
+    0,
+    ...rows.filter((d) => Number(d.jumlah) < 0 && !dipakaiBayar(d)).map((d) => new Date(d.created_at).getTime())
+  );
+  const sumber = rows
+    .filter((d) => Number(d.jumlah) > 0)
+    .map((d) => ({ d, jumlah: Number(d.jumlah), sisa: Number(d.jumlah), dipakai: [], baru: false }));
+  rows.forEach((n) => {
+    let butuh = -(Number(n.jumlah) || 0);
+    for (const s of sumber) {
+      if (butuh <= 0.0001) break;
+      const ambil = Math.min(s.sisa, butuh);
+      if (ambil <= 0.0001) continue;
+      s.sisa -= ambil;
+      butuh -= ambil;
+      if (dipakaiBayar(n)) {
+        s.dipakai.push({ nomor_pesanan: n.pesanan_id_terkait || /pesanan\s+\S/i.test(n.keterangan) ? nomor(n) : "hutang", jumlah: ambil });
+        if (new Date(n.created_at).getTime() > cairTerakhir) s.baru = true;
+      }
+    }
+  });
+  return sumber
+    .filter((s) => s.sisa <= 0.0001 && s.baru)
+    .map((s) => ({ nomor_pesanan: nomor(s.d), jumlah: s.jumlah, dipakai: s.dipakai }));
+}
+
 // Peta {pelangganId: totalSisaHutang} lintas semua pesanan aktif (bukan Batal) milik tiap pelanggan.
 export function totalHutangPerPelanggan(pesananList, pembayaranList) {
   const map = {};
