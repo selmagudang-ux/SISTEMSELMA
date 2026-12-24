@@ -47,6 +47,8 @@ const KATEGORI_KEUANGAN = "Barang Habis Pakai";
 // Nilai khusus pilihan kategori: "Barang Habis Pakai" belum ada di master -> dibuat saat simpan.
 const KATEGORI_BARU = "__baru__";
 
+import { daftarSatuan, isiSatuan, fmtBertingkat } from "../lib/satuan";
+
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 function statusStok(p) {
@@ -125,10 +127,13 @@ export default function BelanjaHabisPakai({ suppliers = [], master = {}, reload,
         // Nilai persediaan dimuat terpisah: kalau view belum ada, stok tetap tampil (tanpa nilai).
         sbAll("perlengkapan_nilai?select=perlengkapan_id,hpp_rata,nilai,hpp_auto,hpp_manual&order=perlengkapan_id").catch(() => []),
       ]);
+      const konv = await sbAll("perlengkapan?select=id,satuan_lain&order=id").catch(() => []);
+      const petaSatuan = Object.fromEntries((konv || []).map((r) => [String(r.id), r.satuan_lain || []]));
       const petaNilai = Object.fromEntries((n || []).map((r) => [String(r.perlengkapan_id), r]));
       setStok(
         (s || []).map((p) => ({
           ...p,
+          satuan_lain: petaSatuan[String(p.id)] || [],
           hpp_rata: Number(petaNilai[String(p.id)]?.hpp_rata) || 0, // harga yang dipakai (manual kalau diisi, kalau tidak rata-rata pembelian)
           hpp_auto: Number(petaNilai[String(p.id)]?.hpp_auto) || 0, // rata-rata tertimbang pembelian
           hpp_manual: Number(petaNilai[String(p.id)]?.hpp_manual) || 0, // harga yang diisi manual di Edit Barang (0 = tidak ada)
@@ -374,7 +379,7 @@ function TabStok({ stok, setModal }) {
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <div className={`text-sm font-semibold mr-1 ${st.key === "habis" ? "text-red-400" : st.key === "menipis" ? "text-amber-400" : "text-slate-100"}`}>
-                    {fmtJumlah(p.stok)} {p.satuan}
+                    {fmtBertingkat(p.stok, p)}
                   </div>
                   <button
                     onClick={() => setModal({ type: "pakai", item: p })}
@@ -461,16 +466,16 @@ function TabBelanja({ belanja, item, stok, buktiMap = {}, setModal }) {
                     return (
                       <div key={r.id} className="flex justify-between gap-3">
                         <span>
-                          {p?.nama || "Barang dihapus"} — {fmtJumlah(r.jumlah)} {p?.satuan || ""} × {fmtRp(r.harga_satuan)}
+                          {p?.nama || "Barang dihapus"} — {fmtJumlah(r.satuan_input ? r.jumlah / r.isi_input : r.jumlah)} {r.satuan_input || p?.satuan || ""} × {fmtRp(r.satuan_input ? r.harga_input : r.harga_satuan)}
                         </span>
-                        <span>{fmtRp(r.jumlah * r.harga_satuan)}</span>
+                        <span>{fmtRp(r.satuan_input ? (r.jumlah / r.isi_input) * r.harga_input : r.jumlah * r.harga_satuan)}</span>
                       </div>
                     );
                   })}
                 </div>
                 {(() => {
                   // Uang yang dibayar (b.total) bisa beda dari jumlah × harga satuan (diskon, paket, pembulatan).
-                  const sum = rincian.reduce((a, r) => a + (Number(r.jumlah) || 0) * (Number(r.harga_satuan) || 0), 0);
+                  const sum = rincian.reduce((a, r) => a + (r.satuan_input ? (r.jumlah / r.isi_input) * r.harga_input : (Number(r.jumlah) || 0) * (Number(r.harga_satuan) || 0)), 0);
                   const sel = (Number(b.total) || 0) - sum;
                   return Math.abs(sel) >= 1 ? (
                     <div className="mt-1 text-[11px] text-amber-300">
@@ -754,6 +759,8 @@ function FormBarang({ barang, stok, onClose, onSaved, showToast }) {
   // pembelian untuk pemakaian, transfer, dan nilai persediaan berikutnya. Kosong = otomatis dari pembelian.
   const [harga, setHarga] = useState(Number(barang?.hpp_manual) > 0 ? Number(barang.hpp_manual) : "");
   const [saving, setSaving] = useState(false);
+  const [lain, setLain] = useState(barang?.satuan_lain || []);
+  const ubahLain = (i, patch) => setLain((l) => l.map((s, n) => (n === i ? { ...s, ...patch } : s)));
 
   const simpan = async () => {
     const namaTrim = nama.trim();
@@ -765,6 +772,9 @@ function FormBarang({ barang, stok, onClose, onSaved, showToast }) {
     setSaving(true);
     try {
       const data = { nama: namaTrim, satuan: satuan.trim() || "pcs", stok_minimum: Number(minimum) || 0, hpp_manual: Number(harga) > 0 ? Number(harga) : null };
+      const satuanLain = lain.filter((s) => s.nama.trim() && Number(s.isi) > 1).map((s) => ({ nama: s.nama.trim(), isi: Number(s.isi) }));
+      // Hanya dikirim kalau dipakai, supaya simpan biasa tetap jalan sebelum file SQL dijalankan.
+      if (satuanLain.length || barang?.satuan_lain?.length) data.satuan_lain = satuanLain;
       if (barang) {
         await sb(`perlengkapan?id=eq.${barang.id}`, { method: "PATCH", body: JSON.stringify(data) });
         await onSaved("Barang diperbarui");
@@ -802,7 +812,7 @@ function FormBarang({ barang, stok, onClose, onSaved, showToast }) {
         <input className={inputClass} value={nama} onChange={(e) => setNama(e.target.value)} placeholder="Cth: Bubble wrap 50cm" autoFocus />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Satuan">
+        <Field label="Satuan terkecil">
           <input className={inputClass} value={satuan} onChange={(e) => setSatuan(e.target.value)} placeholder="roll / pak / pcs / rim" />
         </Field>
         <Field label="Stok Minimum">
@@ -814,6 +824,20 @@ function FormBarang({ barang, stok, onClose, onSaved, showToast }) {
             placeholder="Peringatan jika ≤ ini"
           />
         </Field>
+      </div>
+      <div className="mb-3">
+        <div className="text-xs text-slate-400 mb-1.5">Satuan besar (opsional)</div>
+        {lain.map((s, i) => (
+          <div key={i} className="flex items-center gap-2 mb-2 text-xs text-slate-400">
+            <span>1</span>
+            <input className={inputClass} value={s.nama} onChange={(e) => ubahLain(i, { nama: e.target.value })} placeholder="dus / ball" />
+            <span>=</span>
+            <input className={inputClass} inputMode="numeric" value={s.isi} onChange={(e) => ubahLain(i, { isi: e.target.value.replace(/\D/g, "") })} placeholder="isi" />
+            <span className="whitespace-nowrap">{satuan || "pcs"}</span>
+            <button type="button" onClick={() => setLain((l) => l.filter((_, n) => n !== i))} title="Hapus satuan"><X size={14} /></button>
+          </div>
+        ))}
+        <button type="button" onClick={() => setLain((l) => [...l, { nama: "", isi: "" }])} className="text-[11px] font-medium text-amber-400">+ Tambah satuan</button>
       </div>
       <Field label={`Harga Beli per ${satuan.trim() || "satuan"} (isi manual, opsional)`}>
         <InputRupiah value={harga} onChange={setHarga} />
@@ -858,7 +882,8 @@ function FormPakai({ barang, onClose, onSaved, showToast }) {
   const [tanggal, setTanggal] = useState(todayIso());
   const [ket, setKet] = useState("");
   const [saving, setSaving] = useState(false);
-  const j = Number(jumlah) || 0;
+  const [unit, setUnit] = useState(barang.satuan);
+  const j = (Number(jumlah) || 0) * isiSatuan(barang, unit); // dalam satuan dasar
   const melebihi = j > Number(barang.stok);
   const hppRata = Math.round((Number(barang.hpp_rata) || 0) * 100) / 100;
 
@@ -880,9 +905,16 @@ function FormPakai({ barang, onClose, onSaved, showToast }) {
   return (
     <ModalShell title={`Pakai: ${barang.nama}`} onClose={onClose}>
       <div className="text-xs text-slate-500 -mt-1 mb-3">
-        Stok saat ini {fmtJumlah(barang.stok)} {barang.satuan}
+        Stok saat ini {fmtBertingkat(barang.stok, barang)}
       </div>
-      <Field label={`Jumlah dipakai (${barang.satuan})`}>
+      {daftarSatuan(barang).length > 1 && (
+        <Field label="Satuan">
+          <select className={inputClass} value={unit} onChange={(e) => setUnit(e.target.value)}>
+            {daftarSatuan(barang).map((s) => <option key={s.nama} value={s.nama}>{s.nama}{s.isi > 1 ? ` (isi ${s.isi} ${barang.satuan})` : ""}</option>)}
+          </select>
+        </Field>
+      )}
+      <Field label={`Jumlah dipakai (${unit})`}>
         <input
           className={inputClass}
           inputMode="decimal"
@@ -998,13 +1030,13 @@ function FormBelanja({ belanja, itemBelanja, belanjaList, stok, suppliers, reloa
   const [catatan, setCatatan] = useState(belanja?.catatan || "");
   const [baris, setBaris] = useState(
     itemBelanja.length
-      ? itemBelanja.map((r) => ({ key: `r${r.id}`, perlengkapan_id: String(r.perlengkapan_id), kodeBaru: "", namaBaru: "", satuanBaru: "pcs", jumlah: r.jumlah, harga: r.harga_satuan }))
+      ? itemBelanja.map((r) => ({ key: `r${r.id}`, perlengkapan_id: String(r.perlengkapan_id), kodeBaru: "", namaBaru: "", satuanBaru: "pcs", unit: r.satuan_input || "", jumlah: r.satuan_input ? r.jumlah / r.isi_input : r.jumlah, harga: r.satuan_input ? r.harga_input : r.harga_satuan }))
       : [barisKosong()]
   );
   const [saving, setSaving] = useState(false);
 
   // Total yang DIBAYAR boleh beda dari jumlah × harga satuan (diskon, paket, pembulatan). Kosong/tidak diubah = otomatis sama.
-  const sumAwal = itemBelanja.reduce((a, r) => a + (Number(r.jumlah) || 0) * (Number(r.harga_satuan) || 0), 0);
+  const sumAwal = itemBelanja.reduce((a, r) => a + (r.satuan_input ? (r.jumlah / r.isi_input) * r.harga_input : (Number(r.jumlah) || 0) * (Number(r.harga_satuan) || 0)), 0);
   const [totalManual, setTotalManual] = useState(!!belanja && Math.round(Number(belanja.total) || 0) !== Math.round(sumAwal));
   const [totalBayar, setTotalBayar] = useState(belanja ? Number(belanja.total) || 0 : "");
   const [selisihKet, setSelisihKet] = useState(belanja?.selisih_ket || ""); // untuk apa lebih bayar (admin, ongkir, biaya lain)
@@ -1058,9 +1090,17 @@ function FormBelanja({ belanja, itemBelanja, belanjaList, stok, suppliers, reloa
             daftarStok = [...daftarStok, { ...baru, stok: 0 }];
           }
         }
-        rincian.push({ perlengkapan_id: Number(pid), jumlah: Number(r.jumlah), harga_satuan: Number(r.harga) || 0 });
+        const barang = daftarStok.find((p) => String(p.id) === String(pid));
+        const isi = isiSatuan(barang, r.unit);
+        // Disimpan dalam satuan dasar. Harga dibulatkan ke atas; selisihnya terhitung potongan, jadi nilai stok tetap pas.
+        rincian.push({
+          perlengkapan_id: Number(pid),
+          jumlah: Number(r.jumlah) * isi,
+          harga_satuan: isi > 1 ? Math.ceil((Number(r.harga) || 0) / isi) : Number(r.harga) || 0,
+          ...(barang?.satuan_lain?.length ? { satuan_input: isi > 1 ? r.unit : null, isi_input: isi > 1 ? isi : null, harga_input: isi > 1 ? Number(r.harga) || 0 : null } : {}),
+        });
       }
-      const subtotalFinal = rincian.reduce((a, r) => a + r.jumlah * r.harga_satuan, 0);
+      const subtotalFinal = subtotal; // jumlah x harga dalam satuan yang dipilih
       const totalFinal = totalManual ? Math.max(0, Number(totalBayar) || 0) : subtotalFinal;
 
       // 3. Header + rincian.
@@ -1084,7 +1124,7 @@ function FormBelanja({ belanja, itemBelanja, belanjaList, stok, suppliers, reloa
         });
         belanjaId = (Array.isArray(res) ? res[0] : res).id;
       }
-      await sb("belanja_habis_pakai_item", { method: "POST", body: JSON.stringify(rincian.map((r) => ({ ...r, belanja_id: belanjaId }))) });
+      await sb("belanja_habis_pakai_item", { method: "POST", body: JSON.stringify(rincian.map((r) => ({ ...(rincian.some((x) => "satuan_input" in x) ? { satuan_input: null, isi_input: null, harga_input: null } : {}), ...r, belanja_id: belanjaId }))) });
       await onSaved(belanja ? "Belanja diperbarui" : "Belanja dicatat");
     } catch (e) {
       showToast?.(e.message || "Gagal menyimpan", "err");
@@ -1121,7 +1161,7 @@ function FormBelanja({ belanja, itemBelanja, belanjaList, stok, suppliers, reloa
               <div className="flex-1 min-w-0">
                 <SearchableSelectOrNew
                   value={r.perlengkapan_id}
-                  onChange={(v) => ubah(r.key, { perlengkapan_id: v })}
+                  onChange={(v) => ubah(r.key, { perlengkapan_id: v, unit: "" })}
                   newKode={r.kodeBaru}
                   onNewKodeChange={(v) => ubah(r.key, { kodeBaru: v })}
                   newLabel={r.namaBaru}
@@ -1153,10 +1193,24 @@ function FormBelanja({ belanja, itemBelanja, belanjaList, stok, suppliers, reloa
                 />
               </div>
               <div className="col-span-2">
-                <div className="text-[10px] text-slate-500 mb-1">Harga satuan (Rp)</div>
+                <div className="text-[10px] text-slate-500 mb-1">Harga per {r.unit || stok.find((p) => String(p.id) === r.perlengkapan_id)?.satuan || "satuan"} (Rp)</div>
                 <InputRupiah value={r.harga} onChange={(v) => ubah(r.key, { harga: v })} />
               </div>
             </div>
+            {(() => {
+              const b = stok.find((p) => String(p.id) === r.perlengkapan_id);
+              if (!b || daftarSatuan(b).length < 2) return null;
+              const isi = isiSatuan(b, r.unit);
+              return (
+                <div className="mt-2">
+                  <div className="text-[10px] text-slate-500 mb-1">Satuan beli</div>
+                  <select className={inputClass} value={r.unit || b.satuan} onChange={(e) => ubah(r.key, { unit: e.target.value })}>
+                    {daftarSatuan(b).map((s) => <option key={s.nama} value={s.nama}>{s.nama}{s.isi > 1 ? ` (isi ${s.isi} ${b.satuan})` : ""}</option>)}
+                  </select>
+                  {isi > 1 && Number(r.jumlah) > 0 && <div className="text-[11px] text-slate-400 mt-1">Masuk stok: {fmtJumlah(Number(r.jumlah) * isi)} {b.satuan}</div>}
+                </div>
+              );
+            })()}
             {!r.perlengkapan_id && r.namaBaru.trim() && (
               <div className="mt-2">
                 <div className="text-[10px] text-slate-500 mb-1">Barang baru — satuannya</div>
