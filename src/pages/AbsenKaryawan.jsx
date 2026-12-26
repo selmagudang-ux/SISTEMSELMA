@@ -392,10 +392,14 @@ function KartuGaji({ session }) {
   const unduhSlip = async (g) => {
     try {
       const { simpanPdfSlipGaji } = await import("../lib/PdfGaji");
+      // Divisi & bagian diambil saat diunduh; kalau gagal dimuat, slip tetap dibuat.
+      const kar = await sb(`karyawan?select=divisi,bagian&id=eq.${encodeURIComponent(session.id)}&limit=1`)
+        .then((r) => r?.[0])
+        .catch(() => null);
       simpanPdfSlipGaji({
         daftar: [{
           gaji: { ...g, status: "diterima", diterima_pada: g.diterima_pada || new Date().toISOString() },
-          karyawan: { nama: session.nama, id_karyawan: session.id_karyawan },
+          karyawan: { nama: session.nama, id_karyawan: session.id_karyawan, divisi: kar?.divisi, bagian: kar?.bagian },
         }],
         identitas: { nama: session.entitas_nama || session.nama_perusahaan || "", alamat: [] },
       });

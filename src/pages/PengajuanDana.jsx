@@ -538,9 +538,9 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
         listKaryawan(false, peminta),
         daftarPengaturanGaji(pwGaji, peminta).catch(() => []), // gagal = semua dianggap gaji biasa
       ]);
-      const nama = new Map((kar || []).map((k) => [k.id, k.nama]));
+      const dataKar = new Map((kar || []).map((k) => [k.id, k]));
       const tipe = new Map((pg || []).map((r) => [r.karyawan_id, r.tipe_gaji]));
-      setDraftGaji((baris || []).map((g) => ({ ...g, nama: nama.get(g.karyawan_id) || "—", tipe: tipe.get(g.karyawan_id) || null })));
+      setDraftGaji((baris || []).map((g) => ({ ...g, nama: dataKar.get(g.karyawan_id)?.nama || "—", id_karyawan: dataKar.get(g.karyawan_id)?.id_karyawan, divisi: dataKar.get(g.karyawan_id)?.divisi, bagian: dataKar.get(g.karyawan_id)?.bagian, tipe: tipe.get(g.karyawan_id) || null })));
       setPilihGaji({});
     } catch (e) {
       setGalatGaji(e.message || "Gagal membaca gaji.");
@@ -587,7 +587,7 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
         try {
           const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
           const file = slipGajiSebagaiFile({
-            daftar: k.daftar.map((g) => ({ gaji: g, karyawan: { nama: g.nama, id_karyawan: g.id_karyawan } })),
+            daftar: k.daftar.map((g) => ({ gaji: g, karyawan: { nama: g.nama, id_karyawan: g.id_karyawan, divisi: g.divisi, bagian: g.bagian } })),
             identitas: { nama: labelEnt(peminta), alamat: [] },
           });
           buktiK = [await unggahBukti(file, `slip-gaji-${peminta}`), ...bukti];
