@@ -221,10 +221,10 @@ function DaftarPesanan({ showToast }) {
 
   const bolehHapus = bisa(getSession()?.role, "pesananweb.hapus");
   const hapus = async (p) => {
-    if (!window.confirm(`Hapus permanen pesanan ${p.nomor} (${p.nama})? Tidak bisa dikembalikan.`)) return;
+    if (!window.confirm(`Hapus permanen pesanan ${p.nomor} (${p.nama})? Tidak bisa dikembalikan.${p.stok_dipotong ? " Stok akan dikembalikan." : ""} Data pesanan dan bukti bayarnya ikut hilang.`)) return;
     try {
       const hasil = await panggil(`pesanan_web?id=eq.${p.id}`, { method: "DELETE" });
-      if (!hasil?.length) throw new Error("Tidak bisa dihapus. Pesanan yang stoknya terpotong harus dibatalkan dulu.");
+      if (!hasil?.length) throw new Error("Tidak bisa dihapus. Cek izin akunmu.");
       muat();
     } catch (e) { showToast?.(e.message, "err"); }
   };
@@ -303,7 +303,7 @@ function DaftarPesanan({ showToast }) {
             {p.bayar === "menunggu_cek" && <button onClick={() => ubahBayar(p, "belum")} className="rounded-lg border border-slate-500 px-3 py-1.5">Tolak bukti</button>}
             {tahapDari(p) === "bayar" && <button onClick={() => konfirmasiDanTagih(p)} className="rounded-lg border border-slate-500 px-3 py-1.5">Kirim ulang tagihan</button>}
             {(aktif(p) || p.status === "dikirim") && <button onClick={() => ubah(p, "batal")} className="rounded-lg border border-slate-500 px-3 py-1.5">Batalkan</button>}
-            {bolehHapus && !p.stok_dipotong && (p.status === "baru" || p.status === "batal") && <button onClick={() => hapus(p)} className="rounded-lg border border-red-500 text-red-500 px-3 py-1.5">Hapus</button>}
+            {bolehHapus && <button onClick={() => hapus(p)} className="rounded-lg border border-red-500 text-red-500 px-3 py-1.5">Hapus</button>}
           </div>
         </div>
       ))}
