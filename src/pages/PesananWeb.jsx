@@ -99,9 +99,27 @@ function ResetPin({ entitas }) {
   );
 }
 
+// Tahap kerja = gabungan status pesanan dan status bayar.
+const TAHAP = { baru: "Baru", bayar: "Menunggu bayar", cek: "Perlu dicek", kemas: "Dikemas", dikirim: "Dikirim", selesai: "Selesai", batal: "Batal" };
+const tahapDari = (p) => (p.status !== "dikonfirmasi" ? p.status : p.bayar === "lunas" ? "kemas" : p.bayar === "menunggu_cek" ? "cek" : "bayar");
+const aman = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// Lembar ambil barang + label alamat, satu pesanan per blok.
+function cetakKemas(daftar) {
+  const w = window.open("", "_blank");
+  if (!w) return;
+  w.document.write(`<title>Daftar kemas</title><style>body{font:13px sans-serif}section{border:1px dashed #000;padding:10px;margin-bottom:10px;break-inside:avoid}td{border:1px solid #999;padding:3px 8px}table{border-collapse:collapse;width:100%}</style>${daftar
+    .map((p) => `<section><b>${aman(p.nomor)}</b> · ${aman(p.kurir || "")}<br><b>${aman(p.nama)}</b> (${aman(p.wa)})<br>${aman(p.alamat)}${p.catatan ? `<br>Catatan: ${aman(p.catatan)}` : ""}<table>${p.item
+      .map((i) => `<tr><td width="30">&#9744;</td><td>${aman(i.sku)}</td><td>${aman(i.nama)}</td><td width="40">${aman(i.qty)}</td></tr>`)
+      .join("")}</table></section>`)
+    .join("")}`);
+  w.document.close();
+  w.print();
+}
+
 function DaftarPesanan({ showToast }) {
   const [daftar, setDaftar] = useState(null);
-  const [status, setStatus] = useState("baru");
+  const [tahap, setTahap] = useState("baru");
   const [galat, setGalat] = useState("");
   const [draf, setDraf] = useState({}); // isian ongkir/kurir/resi per pesanan
   const [lihat, setLihat] = useState(null); // gambar bukti bayar yang dibuka
@@ -111,15 +129,41 @@ function DaftarPesanan({ showToast }) {
     setGalat("");
     try {
       const filter = ent ? `&entitas=eq.${encodeURIComponent(ent)}` : "";
-      setDaftar(await panggil(`pesanan_web?select=*&status=eq.${status}${filter}&order=dibuat.desc&limit=100`));
+      // Semua yang masih berjalan diambil sekaligus supaya tiap tab punya angka.
+      const ambil = (st, n) => panggil(`pesanan_web?select=*&status=in.(${st})${filter}&order=dibuat.desc&limit=${n}`);
+      const [jalan, lama] = await Promise.all([
+        ambil("baru,dikonfirmasi,dikirim", 500),
+        tahap === "selesai" || tahap === "batal" ? ambil(tahap, 100) : [],
+      ]);
+      setDaftar([...jalan, ...lama]);
     } catch (e) {
       setGalat(e.message);
     }
-  }, [status, ent]);
+  }, [tahap, ent]);
   useEffect(() => { setDaftar(null); muat(); }, [muat]);
 
   const nilai = (p, k) => draf[p.id]?.[k] ?? (k === "ongkir" ? (p.ongkir ? String(Number(p.ongkir)) : "") : p[k] || "");
   const isi = (p, k, v) => setDraf((d) => ({ ...d, [p.id]: { ...d[p.id], [k]: v } }));
+
+  // Jendela WhatsApp dibuka SEBELUM menyimpan, supaya tidak diblokir browser.
+  const konfirmasiDanTagih = async (p) => {
+    const gosend = nilai(p, "kurir") === GOSEND;
+    const ongkir = gosend ? 0 : Number(String(nilai(p, "ongkir")).replace(/\D/g, "")) || 0;
+    if (!gosend && !ongkir && !window.confirm("Ongkir masih kosong. Lanjutkan tanpa ongkir?")) return;
+    const wa = window.open("", "_blank");
+    const ok = await ubah(p, "dikonfirmasi");
+    if (!wa) return;
+    if (ok) wa.location.href = tagihan({ ...p, ongkir, kurir: nilai(p, "kurir").trim() });
+    else wa.close();
+  };
+
+  const kabari = async (p) => {
+    const wa = window.open("", "_blank");
+    const resi = nilai(p, "resi").trim();
+    if (p.kurir !== GOSEND && resi !== (p.resi || "")) await simpanResi(p);
+    const teks = `Halo ${p.nama}, pesanan ${p.nomor} sudah dikirim via ${p.kurir}.${resi ? ` No. resi: ${resi}.` : ""} Terima kasih sudah berbelanja.`;
+    if (wa) wa.location.href = `https://wa.me/${p.wa.replace(/\D/g, "").replace(/^0/, "62")}?text=${encodeURIComponent(teks)}`;
+  };
 
   const ubah = async (p, baru) => {
     if (baru === "batal" && !window.confirm(`Batalkan pesanan ${p.nomor}?${p.stok_dipotong ? " Stok akan dikembalikan." : ""}`)) return;
@@ -139,6 +183,7 @@ function DaftarPesanan({ showToast }) {
       const hasil = await panggil(`pesanan_web?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify(data) });
       if (!hasil?.length) throw new Error("Tidak punya akses mengubah pesanan ini.");
       muat();
+      return true;
     } catch (e) {
       showToast?.(e.message, "err");
     }
@@ -170,7 +215,7 @@ function DaftarPesanan({ showToast }) {
     const harga = p.kurir === GOSEND
       ? `Barang ${fmtRp(p.total)}. Ongkir GoSend kamu bayar langsung ke driver (kamu yang memesan GoSend setelah kami kabari barang siap).`
       : `Barang ${fmtRp(p.total)} + ongkir ${fmtRp(p.ongkir)} = ${fmtRp(total)}.`;
-    const teks = `Halo ${p.nama}, pesanan ${p.nomor} sudah kami konfirmasi.\n${harga}\nCara bayar dan unggah bukti: ${TOKO_ORIGIN}/toko/${encodeURIComponent(p.entitas.toLowerCase())}?bayar=${p.nomor}`;
+    const teks = `Halo ${p.nama}, pesanan ${p.nomor} sudah kami konfirmasi.\n${harga}\nMohon dibayar dalam 24 jam ya.\nCara bayar dan unggah bukti: ${TOKO_ORIGIN}/toko/${encodeURIComponent(p.entitas.toLowerCase())}?bayar=${p.nomor}`;
     return `https://wa.me/${p.wa.replace(/\D/g, "").replace(/^0/, "62")}?text=${encodeURIComponent(teks)}`;
   };
 
@@ -189,9 +234,14 @@ function DaftarPesanan({ showToast }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        {Object.entries(STATUS).map(([k, v]) => (
-          <button key={k} onClick={() => setStatus(k)} className={`rounded-full border px-3 py-1.5 text-sm ${status === k ? "bg-blue-600 border-blue-600 text-white" : "border-slate-500"}`}>{v}</button>
-        ))}
+        {Object.entries(TAHAP).map(([k, v]) => {
+          const n = k === "selesai" || k === "batal" ? 0 : (daftar || []).filter((p) => tahapDari(p) === k).length;
+          return (
+            <button key={k} onClick={() => setTahap(k)} className={`rounded-full border px-3 py-1.5 text-sm ${tahap === k ? "bg-blue-600 border-blue-600 text-white" : "border-slate-500"}`}>
+              {v}{n > 0 && <b className="ml-1.5">{n}</b>}
+            </button>
+          );
+        })}
         <button onClick={muat} className="rounded-full border border-slate-500 px-3 py-1.5 text-sm">Muat ulang</button>
       </div>
       {lihat && (
@@ -201,8 +251,11 @@ function DaftarPesanan({ showToast }) {
       )}
       {galat && <p className="text-sm text-red-500">{galat}</p>}
       {!galat && !daftar && <p className="text-sm">Memuat…</p>}
-      {daftar?.length === 0 && <p className="text-sm">Belum ada pesanan.</p>}
-      {daftar?.map((p) => (
+      {daftar && !daftar.some((p) => tahapDari(p) === tahap) && <p className="text-sm">Tidak ada pesanan di tahap ini.</p>}
+      {tahap === "kemas" && daftar?.some((p) => tahapDari(p) === "kemas") && (
+        <button onClick={() => cetakKemas(daftar.filter((p) => tahapDari(p) === "kemas"))} className="rounded-lg border border-slate-500 px-3 py-1.5 text-sm">Cetak semua daftar kemas</button>
+      )}
+      {daftar?.filter((p) => tahapDari(p) === tahap).map((p) => (
         <div key={p.id} className="rounded-xl border border-slate-500/40 p-3 text-sm space-y-1">
           <div className="flex justify-between gap-2 font-semibold"><span>{p.nomor} · {p.nama}</span><span>{fmtRp(Number(p.total) + Number(p.ongkir || 0))}</span></div>
           <div>{new Date(p.dibuat).toLocaleString("id-ID")}</div>
@@ -240,13 +293,15 @@ function DaftarPesanan({ showToast }) {
             </div>
           )}
           <div className="flex gap-2 pt-1">
-            {p.status === "baru" && <button onClick={() => ubah(p, "dikonfirmasi")} className="rounded-lg bg-blue-600 text-white px-3 py-1.5">Konfirmasi</button>}
-            {p.status === "dikonfirmasi" && <button onClick={() => ubah(p, "dikirim")} className="rounded-lg bg-blue-600 text-white px-3 py-1.5">{nilai(p, "kurir") === GOSEND ? "Tandai diambil driver" : "Tandai dikirim"}</button>}
+            {p.status === "baru" && <button onClick={() => konfirmasiDanTagih(p)} className="rounded-lg bg-blue-600 text-white px-3 py-1.5">Konfirmasi &amp; kirim tagihan</button>}
+            {tahapDari(p) === "kemas" && <button onClick={() => ubah(p, "dikirim")} className="rounded-lg bg-blue-600 text-white px-3 py-1.5">{nilai(p, "kurir") === GOSEND ? "Tandai diambil driver" : "Tandai dikirim"}</button>}
+            {tahapDari(p) === "kemas" && <button onClick={() => cetakKemas([p])} className="rounded-lg border border-slate-500 px-3 py-1.5">Cetak</button>}
+            {p.status === "dikirim" && <button onClick={() => kabari(p)} className="rounded-lg border border-slate-500 px-3 py-1.5">Kirim kabar WA</button>}
             {p.status === "dikirim" && <button onClick={() => ubah(p, "selesai")} className="rounded-lg bg-blue-600 text-white px-3 py-1.5">Tandai selesai</button>}
             {p.bayar === "menunggu_cek" && <button onClick={() => lihatBukti(p)} className="rounded-lg border border-slate-500 px-3 py-1.5">Lihat bukti</button>}
             {aktif(p) && p.bayar !== "lunas" && <button onClick={() => ubahBayar(p, "lunas")} className="rounded-lg bg-green-700 text-white px-3 py-1.5">Tandai lunas</button>}
             {p.bayar === "menunggu_cek" && <button onClick={() => ubahBayar(p, "belum")} className="rounded-lg border border-slate-500 px-3 py-1.5">Tolak bukti</button>}
-            {p.status === "dikonfirmasi" && p.bayar !== "lunas" && <a href={tagihan(p)} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-500 px-3 py-1.5">Kirim tagihan</a>}
+            {tahapDari(p) === "bayar" && <a href={tagihan(p)} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-500 px-3 py-1.5">Kirim ulang tagihan</a>}
             {(aktif(p) || p.status === "dikirim") && <button onClick={() => ubah(p, "batal")} className="rounded-lg border border-slate-500 px-3 py-1.5">Batalkan</button>}
             {bolehHapus && !p.stok_dipotong && (p.status === "baru" || p.status === "batal") && <button onClick={() => hapus(p)} className="rounded-lg border border-red-500 text-red-500 px-3 py-1.5">Hapus</button>}
           </div>
