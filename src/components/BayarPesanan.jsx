@@ -20,6 +20,8 @@ export default function BayarPesanan({ nomor, wa: waAwal = "" }) {
   const [proses, setProses] = useState(false);
   const [galat, setGalat] = useState("");
   const [pesan, setPesan] = useState("");
+  const [bukti, setBukti] = useState(null); // foto terpilih, belum dikirim: { metode, data }
+  const [ulang, setUlang] = useState(false); // pembeli mau mengganti bukti yang sudah terkirim
 
   const buka = async (w) => {
     setProses(true); setGalat("");
@@ -32,14 +34,20 @@ export default function BayarPesanan({ nomor, wa: waAwal = "" }) {
   };
   useEffect(() => { if (waAwal) buka(waAwal); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const unggah = async (e, metode) => {
+  const pilih = async (e, metode) => {
     const f = e.target.files?.[0]; e.target.value = "";
     if (!f) return;
     setProses(true); setGalat(""); setPesan("");
     try {
-      await rpc("kirim_bukti_bayar", { p_nomor: nomor, p_wa: wa, p_bukti: await gambarKecil(f), p_metode: metode });
-      setPesan("Bukti terkirim. Admin akan mengecek pembayaranmu.");
+      setBukti({ metode, data: await gambarKecil(f) });
+    } catch (er) { setGalat(er.message); } finally { setProses(false); }
+  };
+  const kirim = async () => {
+    setProses(true); setGalat(""); setPesan("");
+    try {
+      await rpc("kirim_bukti_bayar", { p_nomor: nomor, p_wa: wa, p_bukti: bukti.data, p_metode: bukti.metode });
       setInfo({ ...info, bayar: "menunggu_cek" });
+      setBukti(null); setUlang(false);
     } catch (er) { setGalat(er.message); } finally { setProses(false); }
   };
   const salin = (t) => navigator.clipboard?.writeText(t).then(() => setPesan("Nomor rekening disalin."), () => {});
@@ -56,11 +64,31 @@ export default function BayarPesanan({ nomor, wa: waAwal = "" }) {
   }
   const total = Number(info.total) + Number(info.ongkir);
   const tombolFoto = (m) => (
-    <label className="block w-full text-center rounded-xl border border-[color:var(--toko,#004aad)] text-[color:var(--toko,#004aad)] font-semibold py-3 mt-2">
-      {proses ? "Mengirim…" : "Unggah bukti bayar"}
-      <input type="file" accept="image/*" className="hidden" disabled={proses || info.bayar === "lunas"} onChange={(e) => unggah(e, m)} />
-    </label>
+    <>
+      {bukti?.metode === m && <img src={bukti.data} alt="Pratinjau bukti bayar" className="max-h-64 max-w-full mx-auto mt-2 rounded-lg border border-stone-200" />}
+      <label className="block w-full text-center rounded-xl border border-[color:var(--toko,#004aad)] text-[color:var(--toko,#004aad)] font-semibold py-3 mt-2">
+        {bukti?.metode === m ? "Ganti foto" : "Unggah bukti bayar"}
+        <input type="file" accept="image/*" className="hidden" disabled={proses} onChange={(e) => pilih(e, m)} />
+      </label>
+      {bukti?.metode === m && (
+        <button type="button" onClick={kirim} disabled={proses} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3 mt-2 disabled:opacity-60">
+          {proses ? "Mengirim…" : "Kirim bukti"}
+        </button>
+      )}
+    </>
   );
+  // Setelah bukti terkirim, halaman tagihan berganti jadi tanda sudah dibayar.
+  if (info.bayar === "menunggu_cek" && !ulang) {
+    return (
+      <div role="status" className="text-center space-y-3 py-6">
+        <div className="mx-auto w-16 h-16 rounded-full bg-green-100 text-green-700 text-3xl flex items-center justify-center">✓</div>
+        <p className="text-lg font-bold">Pesanan sudah dibayar</p>
+        <p className="text-sm">Pesanan <b>{info.nomor}</b> · {fmtRp(total)}</p>
+        <p className="text-sm text-amber-700">Bukti bayar sudah terkirim dan sedang dicek admin.</p>
+        <button type="button" onClick={() => setUlang(true)} className="text-sm font-semibold text-[color:var(--toko,#004aad)]">Salah foto? Kirim ulang bukti</button>
+      </div>
+    );
+  }
   return (
     <div className="text-left space-y-3">
       <div>
@@ -72,7 +100,6 @@ export default function BayarPesanan({ nomor, wa: waAwal = "" }) {
       </div>
       {info.bayar === "lunas" ? <p className="font-semibold text-green-700">Pembayaran sudah lunas. Terima kasih!</p> : (
         <>
-          {info.bayar === "menunggu_cek" && <p className="text-sm text-amber-700">Bukti sudah dikirim dan sedang dicek admin. Kamu bisa mengunggah ulang kalau perlu.</p>}
           {cara.rekening.length > 0 && (
             <div className="space-y-2">
               <p className="font-semibold text-sm">Transfer bank</p>
