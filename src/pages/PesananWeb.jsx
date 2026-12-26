@@ -301,7 +301,7 @@ function DaftarPesanan({ showToast }) {
             {p.bayar === "menunggu_cek" && <button onClick={() => lihatBukti(p)} className="rounded-lg border border-slate-500 px-3 py-1.5">Lihat bukti</button>}
             {aktif(p) && p.bayar !== "lunas" && <button onClick={() => ubahBayar(p, "lunas")} className="rounded-lg bg-green-700 text-white px-3 py-1.5">Tandai lunas</button>}
             {p.bayar === "menunggu_cek" && <button onClick={() => ubahBayar(p, "belum")} className="rounded-lg border border-slate-500 px-3 py-1.5">Tolak bukti</button>}
-            {tahapDari(p) === "bayar" && <a href={tagihan(p)} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-500 px-3 py-1.5">Kirim ulang tagihan</a>}
+            {tahapDari(p) === "bayar" && <button onClick={() => konfirmasiDanTagih(p)} className="rounded-lg border border-slate-500 px-3 py-1.5">Kirim ulang tagihan</button>}
             {(aktif(p) || p.status === "dikirim") && <button onClick={() => ubah(p, "batal")} className="rounded-lg border border-slate-500 px-3 py-1.5">Batalkan</button>}
             {bolehHapus && !p.stok_dipotong && (p.status === "baru" || p.status === "batal") && <button onClick={() => hapus(p)} className="rounded-lg border border-red-500 text-red-500 px-3 py-1.5">Hapus</button>}
           </div>
