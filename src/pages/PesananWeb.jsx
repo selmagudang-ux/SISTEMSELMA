@@ -125,6 +125,9 @@ function DaftarPesanan({ showToast }) {
   const [galat, setGalat] = useState("");
   const [draf, setDraf] = useState({}); // isian ongkir/kurir/resi per pesanan
   const [lihat, setLihat] = useState(null); // gambar bukti bayar yang dibuka
+  const [buka, setBuka] = useState(null); // id pesanan yang detailnya terbuka
+  const [cari, setCari] = useState("");
+  const [batas, setBatas] = useState(20); // jumlah baris yang ditampilkan
   const ent = entitasBacaSaatIni();
 
   const muat = useCallback(async () => {
@@ -232,6 +235,8 @@ function DaftarPesanan({ showToast }) {
   };
 
   const aktif = (p) => p.status === "baru" || p.status === "dikonfirmasi";
+  const kunci = cari.trim().toLowerCase();
+  const cocok = (daftar || []).filter((p) => tahapDari(p) === tahap && (!kunci || `${p.nomor} ${p.nama} ${p.wa}`.toLowerCase().includes(kunci)));
 
   return (
     <div className="space-y-3">
@@ -239,7 +244,7 @@ function DaftarPesanan({ showToast }) {
         {Object.entries(TAHAP).map(([k, v]) => {
           const n = k === "selesai" || k === "batal" ? 0 : (daftar || []).filter((p) => tahapDari(p) === k).length;
           return (
-            <button key={k} onClick={() => setTahap(k)} className={`rounded-full border px-3 py-1.5 text-sm ${tahap === k ? "bg-blue-600 border-blue-600 text-white" : "border-slate-500"}`}>
+            <button key={k} onClick={() => { setTahap(k); setBuka(null); setBatas(20); }} className={`rounded-full border px-3 py-1.5 text-sm ${tahap === k ? "bg-blue-600 border-blue-600 text-white" : "border-slate-500"}`}>
               {v}{n > 0 && <b className="ml-1.5">{n}</b>}
             </button>
           );
@@ -251,16 +256,23 @@ function DaftarPesanan({ showToast }) {
           <img src={lihat} alt="Bukti bayar" className="max-h-full max-w-full bg-white" />
         </div>
       )}
+      <input value={cari} onChange={(e) => { setCari(e.target.value); setBatas(20); }} placeholder="Cari nomor, nama, atau WA" className={`${KOLOM} max-w-sm text-sm`} />
       {galat && <p className="text-sm text-red-500">{galat}</p>}
       {!galat && !daftar && <p className="text-sm">Memuat…</p>}
-      {daftar && !daftar.some((p) => tahapDari(p) === tahap) && <p className="text-sm">Tidak ada pesanan di tahap ini.</p>}
+      {daftar && !cocok.length && <p className="text-sm">{kunci ? "Tidak ada pesanan yang cocok di tahap ini." : "Tidak ada pesanan di tahap ini."}</p>}
       {tahap === "kemas" && daftar?.some((p) => tahapDari(p) === "kemas") && (
         <button onClick={() => cetakKemas(daftar.filter((p) => tahapDari(p) === "kemas"))} className="rounded-lg border border-slate-500 px-3 py-1.5 text-sm">Cetak semua daftar kemas</button>
       )}
-      {daftar?.filter((p) => tahapDari(p) === tahap).map((p) => (
+      {cocok.slice(0, batas).map((p) => (
         <div key={p.id} className="rounded-xl border border-slate-500/40 p-3 text-sm space-y-1">
-          <div className="flex justify-between gap-2 font-semibold"><span>{p.nomor} · {p.nama}</span><span>{fmtRp(Number(p.total) + Number(p.ongkir || 0))}</span></div>
-          <div>{new Date(p.dibuat).toLocaleString("id-ID")}</div>
+          <button type="button" aria-expanded={buka === p.id} onClick={() => setBuka(buka === p.id ? null : p.id)} className="w-full flex items-center justify-between gap-3 text-left">
+            <span className="min-w-0">
+              <span className="block font-semibold">{p.nomor} · {p.nama}</span>
+              <span className="block text-xs opacity-70">{new Date(p.dibuat).toLocaleString("id-ID")} · {BAYAR[p.bayar]}</span>
+            </span>
+            <span className="shrink-0 font-semibold">{fmtRp(Number(p.total) + Number(p.ongkir || 0))} {buka === p.id ? "▴" : "▾"}</span>
+          </button>
+          {buka === p.id && (<>
           <a className="underline" target="_blank" rel="noreferrer" href={`https://wa.me/${p.wa.replace(/^0/, "62")}`}>{p.wa}</a>
           <div>{p.alamat}</div>
           {p.catatan && <div>Catatan: {p.catatan}</div>}
@@ -307,8 +319,10 @@ function DaftarPesanan({ showToast }) {
             {(aktif(p) || p.status === "dikirim") && <button onClick={() => ubah(p, "batal")} className="rounded-lg border border-slate-500 px-3 py-1.5">Batalkan</button>}
             {bolehHapus && <button onClick={() => hapus(p)} className="rounded-lg border border-red-500 text-red-500 px-3 py-1.5">Hapus</button>}
           </div>
+          </>)}
         </div>
       ))}
+      {cocok.length > batas && <button onClick={() => setBatas(batas + 20)} className="w-full rounded-lg border border-slate-500 px-3 py-2 text-sm">Tampilkan lebih banyak ({cocok.length - batas} lagi)</button>}
     </div>
   );
 }
