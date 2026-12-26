@@ -3,6 +3,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { useJudulTab, namaEntitasJudul } from "./lib/judulTab";
 import { RefreshCw, AlertCircle, Loader2, Bell, MapPin, Wrench } from "lucide-react";
 import { sb, sbAll, setSaldoDasarRekening, awalRentangKeuanganDefault, resetKeuanganLama, aturEntitasBaca, entitasBacaSaatIni, masterDataUntukPT, namaStoreEntitas, kodeHoldingPasti, daftarkanProfilEntitas, lingkupTokoMarketplace, ENTITAS_DEFAULT, ENTITAS_HOLDING } from "./lib/api";
+import { panggil as panggilPesananWeb } from "./lib/pesananWebApi";
 import { STAGE_ORDER, STAGE_META, findNavLabel, bisa, bolehTransferAntarEntitas, allowedMenus, allowedSubMenus, fiturMatiEntitas, setAksesRole, SUB_KEUANGAN_LAMA, NAV, withParentBadges, AMBANG_MENIPIS_RESTOCK } from "./lib/constants";
 import { getSession, logout, gantiPtSesi, ptAsliSesi } from "./lib/auth";
 import { chatBelumDibaca } from "./lib/chatApi";
@@ -555,6 +556,44 @@ function MainApp({ session, onLogout }) {
       document.removeEventListener("visibilitychange", refreshBadgeDana);
     };
   }, [refreshBadgeDana]);
+
+  // Notifikasi Pesanan Web: HANYA pesanan berstatus "baru". Badge di sidebar = jumlahnya; toast (dan notifikasi
+  // browser, kalau sudah diizinkan) muncul saat aplikasi dibuka dan setiap ada pesanan baru masuk. Dicek tiap 30 detik,
+  // juga saat tab di belakang. Tabel pesanan_web butuh JWT login, jadi lewat panggil(), bukan sb().
+  const [pesananWebBaru, setPesananWebBaru] = useState(0);
+  const pesananWebDikenalRef = useRef({ ent: null, ids: null });
+  const bisaNotifPesananWeb = allowed.includes("pesanan-web") && !!session?.jwtUser;
+  const entPesananWeb = entitasBacaSaatIni();
+  const refreshNotifPesananWeb = useCallback(async () => {
+    if (!bisaNotifPesananWeb) return setPesananWebBaru(0);
+    try {
+      const filter = entPesananWeb ? `&entitas=eq.${encodeURIComponent(entPesananWeb)}` : "";
+      const rows = (await panggilPesananWeb(`pesanan_web?select=id&status=eq.baru${filter}&order=dibuat.desc&limit=500`)) || [];
+      setPesananWebBaru(rows.length);
+      const lama = pesananWebDikenalRef.current.ent === entPesananWeb ? pesananWebDikenalRef.current.ids : null;
+      pesananWebDikenalRef.current = { ent: entPesananWeb, ids: new Set(rows.map((r) => r.id)) };
+      const masuk = lama ? rows.filter((r) => !lama.has(r.id)).length : rows.length;
+      if (masuk === 0) return;
+      const pesan = `${masuk} pesanan web baru — buka Pesanan Web`;
+      showToast(pesan, "warn", 7000);
+      if (!lama) return;
+      window.dispatchEvent(new Event("selma:pesanan-web-masuk"));
+      try {
+        if ("Notification" in window && Notification.permission === "granted") {
+          new Notification("Pesanan web baru", { body: pesan, tag: "selma-pesanan-web", renotify: true });
+        }
+      } catch { /* abaikan */ }
+    } catch { /* diam: tabel belum ada / sesi habis / jaringan — notifikasi tidak kritis */ }
+  }, [bisaNotifPesananWeb, entPesananWeb]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    refreshNotifPesananWeb();
+    const t = setInterval(refreshNotifPesananWeb, 30000);
+    window.addEventListener("selma:pesanan-web-berubah", refreshNotifPesananWeb);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("selma:pesanan-web-berubah", refreshNotifPesananWeb);
+    };
+  }, [refreshNotifPesananWeb]);
 
   // Notifikasi Transfer Barang: badge di sidebar, banner di atas halaman, dan notifikasi browser saat ada
   // yang baru. Hanya untuk akun yang boleh kirim/terima transfer. Dicek tiap 30 detik (juga saat tab di
@@ -1274,6 +1313,7 @@ function MainApp({ session, onLogout }) {
       "persetujuan-restock": pengajuanMenungguCount,
       "perusahaan.antar-entitas": danaPerluCount,
       "transfer-entitas": jumlahNotifTransfer,
+      "pesanan-web.pesanan": pesananWebBaru,
       "sku-harga.buat": stageCounts.sku,
       "rak.tempatkan": tanpaRakCount,
       "rak.gudang": sisaGudangList.length,
@@ -1308,7 +1348,7 @@ function MainApp({ session, onLogout }) {
       sidebarBadges,
       belumSelesaiBreakdown,
     };
-  }, [items, skuMaster, rak, penempatan, marketplaceNotifAck, stockHistory, rakEvents, pengajuanRestock, danaPerluCount, jumlahNotifTransfer]);
+  }, [items, skuMaster, rak, penempatan, marketplaceNotifAck, stockHistory, rakEvents, pengajuanRestock, danaPerluCount, jumlahNotifTransfer, pesananWebBaru]);
 
   const {
     stageCounts,
@@ -1378,7 +1418,7 @@ function MainApp({ session, onLogout }) {
       <AppShell
         active={nav}
         onNavigate={navigate}
-        badges={lihatPTLain ? { chat: chatBelumDibacaCount, ...(danaPerluCount ? { "perusahaan.antar-entitas": danaPerluCount } : {}) } : { ...sidebarBadges, chat: chatBelumDibacaCount }}
+        badges={lihatPTLain ? { chat: chatBelumDibacaCount, ...(danaPerluCount ? { "perusahaan.antar-entitas": danaPerluCount } : {}), ...(pesananWebBaru ? { "pesanan-web": pesananWebBaru, "pesanan-web.pesanan": pesananWebBaru } : {}) } : { ...sidebarBadges, chat: chatBelumDibacaCount }}
         allowedMenuKeys={allowed}
         user={session}
         onLogout={onLogout}

@@ -141,11 +141,16 @@ function DaftarPesanan({ showToast }) {
         tahap === "selesai" || tahap === "batal" ? ambil(tahap, 100) : [],
       ]);
       setDaftar([...jalan, ...lama]);
+      window.dispatchEvent(new Event("selma:pesanan-web-berubah")); // segarkan badge notifikasi di sidebar
     } catch (e) {
       setGalat(e.message);
     }
   }, [tahap, ent]);
   useEffect(() => { setDaftar(null); muat(); }, [muat]);
+  useEffect(() => { // pesanan baru masuk saat halaman ini terbuka: daftar ikut dimuat ulang
+    window.addEventListener("selma:pesanan-web-masuk", muat);
+    return () => window.removeEventListener("selma:pesanan-web-masuk", muat);
+  }, [muat]);
 
   const nilai = (p, k) => draf[p.id]?.[k] ?? (k === "ongkir" ? (p.ongkir ? String(Number(p.ongkir)) : "") : p[k] || "");
   const isi = (p, k, v) => setDraf((d) => ({ ...d, [p.id]: { ...d[p.id], [k]: v } }));
