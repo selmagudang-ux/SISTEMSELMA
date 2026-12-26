@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, Fragment } from "react";
 import { downloadXlsx } from "../lib/exportData";
+import PengaturanUangWeb from "./PengaturanUangWeb";
 import { usePersediaanBarang } from "./kasir/persediaanToko";
 import { usePersediaanHabisPakai, usePemakaianHabisPakai } from "../lib/persediaanHabisPakai";
 import { useDataNeraca, useEkuitasNeraca, pengaturanNeraca } from "../lib/neracaData";
@@ -307,7 +308,7 @@ export default function Keuangan({ sub: subProp, keuanganTransaksi = [], pesanan
     if (tab === "log") {
       return bungkus(<LogKeterangan keuanganTransaksi={lingkup.transaksi} master={lingkup.master} reload={reload} showToast={showToast} />, barTab);
     }
-    return bungkus(<RekeningKategori master={lingkup.master} entitasKode={kodeAktif} reload={reload} showToast={showToast} />, barTab);
+    return bungkus(<><PengaturanUangWeb master={lingkup.master} entitasKode={kodeAktif} showToast={showToast} /><RekeningKategori master={lingkup.master} entitasKode={kodeAktif} reload={reload} showToast={showToast} /></>, barTab);
   }
   if (sub === "kas") {
     if (tab === "buku") {
