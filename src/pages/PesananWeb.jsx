@@ -3,6 +3,7 @@ import { entitasBacaSaatIni } from "../lib/api";
 import { panggil } from "../lib/pesananWebApi";
 import { getSession } from "../lib/auth";
 import { bisa } from "../lib/constants";
+import PelangganWeb from "./PelangganWeb";
 import PengaturanPesananWeb from "./PengaturanPesananWeb";
 import PengaturanTampilanWeb from "./PengaturanTampilanWeb";
 
@@ -18,6 +19,7 @@ const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-
 export default function PesananWeb({ showToast, sub = "pesanan" }) {
   if (sub === "pengaturan") return <PengaturanPesananWeb showToast={showToast} />;
   if (sub === "tampilan") return <PengaturanTampilanWeb showToast={showToast} />;
+  if (sub === "pelanggan") return <PelangganWeb />;
   if (sub === "pin") {
     return (
       <div className="max-w-md">

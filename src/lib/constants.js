@@ -364,6 +364,7 @@ export const NAV = [
               { key: "pesanan", label: "Pesanan" },
               { key: "pengaturan", label: "Pengaturan" },
               { key: "tampilan", label: "Tampilan Web" },
+              { key: "pelanggan", label: "Pelanggan Web" },
               { key: "pin", label: "Reset PIN Pelanggan" },
             ],
           },
