@@ -1,3 +1,4 @@
+import AkunToko from "../components/AkunToko";
 import LoginToko from "../components/LoginToko";
 import BayarPesanan from "../components/BayarPesanan";
 import LacakPesanan from "../components/LacakPesanan";
@@ -281,6 +282,7 @@ export default function Toko() {
   const [akunSimpan, setAkun] = useState(() => simpanan("akun", null));
   const akun = akunSimpan?.entitas === kodePt ? akunSimpan : null; // akun berlaku per PT
   const [mintaLogin, setMintaLogin] = useState(false);
+  const [bukaAkun, setBukaAkun] = useState(false);
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
 
   useEffect(() => { setQty(simpanan(`keranjang-${kodeUrl}`, {})); }, [kodeUrl]);
@@ -546,6 +548,9 @@ export default function Toko() {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button onClick={() => setBuka("pesanan")} className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 h-10 text-sm font-semibold"><ClipboardList size={18} />Pesanan saya</button>
+            <button type="button" onClick={() => (akun ? setBukaAkun(true) : setMintaLogin(true))} className="h-10 px-3 rounded-full bg-white/15 text-sm font-semibold shrink-0">
+              {akun ? "Akun Saya" : "Masuk"}
+            </button>
             {profil.wa && (
               <a href={`https://wa.me/${profil.wa}`} aria-label="Chat WhatsApp" className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0"><MessageCircle size={20} /></a>
             )}
@@ -716,6 +721,18 @@ export default function Toko() {
             )}
           </div>
         </div>
+      )}
+      {bukaAkun && akun && (
+        <AkunToko
+          panggil={panggilRpc}
+          entitas={kodePt}
+          akun={akun}
+          alamat={pembeli.alamat}
+          onAlamat={(alamat) => { const x = { ...pembeli, alamat }; setPembeli(x); simpan("pembeli", x); }}
+          onPesanan={() => { setBukaAkun(false); setBuka("pesanan"); }}
+          onKeluar={() => { setAkun(null); simpan("akun", null); setBukaAkun(false); }}
+          onTutup={() => setBukaAkun(false)}
+        />
       )}
       {mintaLogin && (
         <LoginToko
