@@ -12,8 +12,30 @@ const tulisVersi = () => ({
   },
 });
 
+// Pratinjau link di WhatsApp dibaca dari HTML mentah (JavaScript tidak dijalankan), jadi toko web
+// punya salinan index.html sendiri berjudul nama toko. Alamatnya diarahkan di vercel.json.
+// PT baru: tambahkan satu baris di sini dan dua rewrite di vercel.json.
+const TOKO = { ops: "Selma Acc Bandung", alvia: "Alivia Jewelry" };
+const halamanToko = () => ({
+  name: "halaman-toko",
+  apply: "build",
+  enforce: "post",
+  generateBundle(_, bundle) {
+    const html = bundle["index.html"]?.source;
+    if (!html) this.error("index.html tidak ditemukan untuk halaman toko");
+    for (const [kode, nama] of Object.entries(TOKO)) {
+      const meta = `<title>${nama}</title>
+    <meta property="og:title" content="${nama}" />
+    <meta property="og:site_name" content="${nama}" />
+    <meta property="og:description" content="Belanja dan bayar pesanan di ${nama}." />
+    <meta property="og:image" content="https://selmastore.vercel.app/kasir-icon-512.png" />`;
+      this.emitFile({ type: "asset", fileName: `toko-${kode}.html`, source: String(html).replace("<title>SELMA ERP</title>", meta) });
+    }
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tulisVersi()],
+  plugins: [react(), tulisVersi(), halamanToko()],
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   build: {
     rollupOptions: {
