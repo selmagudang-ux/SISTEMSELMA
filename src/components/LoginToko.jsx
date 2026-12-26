@@ -2,7 +2,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 
 // Masuk / daftar pelanggan web (nomor WA + PIN 6 angka). Muncul hanya saat mau memesan atau membayar.
-export default function LoginToko({ panggil, entitas, awal, onMasuk, onTutup }) {
+export default function LoginToko({ panggil, entitas, awal, waToko, onMasuk, onTutup }) {
   const [daftar, setDaftar] = useState(false);
   const [f, setF] = useState({ nama: awal?.nama || "", wa: awal?.wa || "", pin: "" });
   const [galat, setGalat] = useState("");
@@ -41,6 +41,10 @@ export default function LoginToko({ panggil, entitas, awal, onMasuk, onTutup }) 
         {daftar && isian("nama", "Nama", { autoComplete: "name" })}
         {isian("wa", "Nomor WhatsApp", { type: "tel", autoComplete: "tel" })}
         {isian("pin", daftar ? "Buat PIN (6 angka)" : "PIN", { type: "password", inputMode: "numeric", autoComplete: daftar ? "new-password" : "current-password" })}
+        {!daftar && waToko && (
+          <a className="block text-sm text-[color:var(--toko,#004aad)] mb-3" target="_blank" rel="noreferrer"
+            href={`https://wa.me/${waToko}?text=${encodeURIComponent("Halo admin, saya lupa PIN akun toko. Mohon dibantu reset.")}`}>Lupa PIN?</a>
+        )}
         {galat && <p className="text-sm text-red-600 mb-3">{galat}</p>}
         <button disabled={proses} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3 disabled:opacity-50">
           {proses ? "Memproses…" : daftar ? "Daftar" : "Masuk"}

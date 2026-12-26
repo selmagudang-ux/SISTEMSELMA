@@ -21,6 +21,39 @@ export default function PesananWeb({ showToast, sub = "pesanan" }) {
   return <DaftarPesanan showToast={showToast} />;
 }
 
+// Lupa PIN pelanggan toko web: hanya atas permintaan dari nomor WA yang sama dengan akunnya.
+function ResetPin({ entitas }) {
+  const [wa, setWa] = useState("");
+  const [hasil, setHasil] = useState(null);
+  if (!["owner", "superadmin", "superappa"].includes(getSession()?.role)) return null;
+
+  const reset = async () => {
+    if (!window.confirm(`Reset PIN untuk ${wa}? Pastikan permintaannya datang dari nomor ini.`)) return;
+    try {
+      setHasil(await panggil("rpc/web_reset_pin", { method: "POST", body: JSON.stringify({ p_wa: wa, p_entitas: entitas || null }) }));
+    } catch (e) {
+      setHasil({ galat: e.message });
+    }
+  };
+
+  return (
+    <details className="mb-3 text-sm">
+      <summary className="cursor-pointer">Reset PIN pelanggan</summary>
+      <div className="flex gap-2 mt-2">
+        <input className={KOLOM} type="tel" value={wa} onChange={(e) => { setWa(e.target.value); setHasil(null); }} placeholder="Nomor WA pelanggan" />
+        <button type="button" onClick={reset} disabled={!wa.trim()} className="rounded-lg border border-slate-500 px-3 whitespace-nowrap disabled:opacity-50">Reset PIN</button>
+      </div>
+      {hasil?.galat && <p className="text-red-400 mt-2">{hasil.galat}</p>}
+      {hasil?.pin && (
+        <p className="mt-2">
+          PIN baru {hasil.nama}: <b>{hasil.pin}</b>{" "}
+          <a className="underline" target="_blank" rel="noreferrer" href={`https://wa.me/${hasil.wa}?text=${encodeURIComponent(`Halo ${hasil.nama}, PIN baru akun toko kamu: ${hasil.pin}`)}`}>Kirim lewat WhatsApp</a>
+        </p>
+      )}
+    </details>
+  );
+}
+
 function DaftarPesanan({ showToast }) {
   const [daftar, setDaftar] = useState(null);
   const [status, setStatus] = useState("baru");
@@ -122,6 +155,7 @@ function DaftarPesanan({ showToast }) {
         </div>
       )}
       {galat && <p className="text-sm text-red-500">{galat}</p>}
+      <ResetPin entitas={ent} />
       {!galat && !daftar && <p className="text-sm">Memuat…</p>}
       {daftar?.length === 0 && <p className="text-sm">Belum ada pesanan.</p>}
       {daftar?.map((p) => (

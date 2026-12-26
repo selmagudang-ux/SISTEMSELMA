@@ -722,6 +722,7 @@ export default function Toko() {
           panggil={panggilRpc}
           entitas={kodePt}
           awal={pembeli}
+          waToko={profil.wa}
           onTutup={() => setMintaLogin(false)}
           onMasuk={(a) => {
             const milik = { ...a, entitas: kodePt };
