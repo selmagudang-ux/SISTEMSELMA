@@ -2990,6 +2990,19 @@ async function panggilGaji(fn, body) {
 }
 
 // ---- Sisi admin (gaji-admin) ----
+// Penanda "pakai token login" sebagai pengganti password: menu gaji terbuka tanpa mengetik password lagi.
+export const PAKAI_SESI = "__sesi_login__";
+function tokenLogin() {
+  try {
+    return JSON.parse(sessionStorage.getItem(SESSION_KEY_LOKAL) || "{}").jwtUser || "";
+  } catch {
+    return "";
+  }
+}
+// Sesi tanpa token (mis. login offline) tetap diminta password seperti semula.
+export const sandiDariSesi = () => (tokenLogin() ? PAKAI_SESI : "");
+export const kredensialGaji = (sandi) => (sandi === PAKAI_SESI ? { jwt: tokenLogin() } : { password: sandi });
+
 // Bentuk request sesuai server: { username, password, aksi, data: {...} }.
 // Server memverifikasi ulang username+password di setiap aksi (password tidak
 // disimpan di browser). Role owner read-only: hanya boleh aksi baca.
@@ -3007,7 +3020,7 @@ async function gajiAdmin(aksi, passwordAdmin, data = {}) {
   } catch {
     username = "";
   }
-  return panggilGaji("gaji-admin", { aksi, username, password: passwordAdmin, data });
+  return panggilGaji("gaji-admin", { aksi, username, ...kredensialGaji(passwordAdmin), data });
 }
 
 // Cek password admin saja (tanpa mengubah data) -> { ok, nama, role }

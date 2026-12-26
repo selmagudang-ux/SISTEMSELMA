@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./api";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, kredensialGaji } from "./api";
 
 // =========================================================
 // GAJI OTOMATIS — pemanggil aksi baru di Edge Function gaji-admin:
@@ -35,7 +35,7 @@ async function panggilGajiAdmin(aksi, passwordAdmin, data = {}) {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
       },
-      body: JSON.stringify({ aksi, username: usernameSaatIni(), password: passwordAdmin, data }),
+      body: JSON.stringify({ aksi, username: usernameSaatIni(), ...kredensialGaji(passwordAdmin), data }),
     });
   } catch (e) {
     if (e?.name === "AbortError") throw new Error("Server terlalu lama menjawab. Coba lagi.");

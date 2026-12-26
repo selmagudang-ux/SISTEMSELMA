@@ -7,7 +7,7 @@ import {
   inputClass, btnFilled, btnTonal, btnOutlined, btnText,
 } from "../components/ui";
 import { pengaturanEntitas, sbUploadFoto,
-  fmtRp, cekPasswordAdmin, daftarGaji, simpanDraftGaji, serahkanGaji,
+  fmtRp, cekPasswordAdmin, sandiDariSesi, daftarGaji, simpanDraftGaji, serahkanGaji,
   batalkanGaji, hapusGaji, tandaiGajiDiterimaAdmin, lingkupEntitas, kodeHoldingPasti, sb,
   namaUsahaEntitas, alamatEntitas, normalisasiWa,
 } from "../lib/api";
@@ -180,7 +180,7 @@ export default function Penggajian({ session, master, showToast }) {
   );
 
   // Password admin hanya disimpan di memori halaman ini (hilang saat pindah menu / refresh).
-  const [pw, setPw] = useState(null);
+  const [pw, setPw] = useState(() => sandiDariSesi() || null); // token login: langsung terbuka
   const [pwInput, setPwInput] = useState("");
   const [membuka, setMembuka] = useState(false);
 
@@ -288,7 +288,7 @@ export default function Penggajian({ session, master, showToast }) {
   // Kalau password ditolak server, kembali ke layar kunci.
   const tanganiError = useCallback((e, fallback) => {
     const pesan = e?.message || fallback;
-    if (/^Username atau password/i.test(pesan)) setPw(null);
+    if (/^(Username atau password|Username, password|Sesi login)/i.test(pesan)) setPw(null);
     showToast?.(pesan, "err");
   }, [showToast]);
 

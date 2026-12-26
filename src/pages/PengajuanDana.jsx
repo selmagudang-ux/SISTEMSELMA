@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Plus, HandCoins, XCircle, Ban, ArrowRight, Paperclip, Send, X, Trash2, Loader2 } from "lucide-react";
 import { Badge, EmptyState, ModalShell, Field, inputClass, InputRupiah, InputTanggal, formatTanggalID } from "../components/ui";
-import { sb, fmtRp, PENANDA_ANTAR_ENTITAS, penandaUntukArah, daftarGaji, tandaiGajiDiterimaAdmin, labelPeriodeGaji, tandaiKeuanganGajiHostLive } from "../lib/api";
+import { sb, fmtRp, PENANDA_ANTAR_ENTITAS, penandaUntukArah, daftarGaji, tandaiGajiDiterimaAdmin, labelPeriodeGaji, tandaiKeuanganGajiHostLive, sandiDariSesi, PAKAI_SESI } from "../lib/api";
 import { daftarPengaturanGaji, buktiLiveHost } from "../lib/gajiOtomatis";
 import { listKaryawan } from "../lib/absensi";
 import { tandaiKepalaDivisi } from "../lib/divisi";
@@ -497,7 +497,7 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
   const [mengunggah, setMengunggah] = useState(false);
   // Mode "gaji": pilih gaji berstatus draft dari Penggajian (butuh password admin untuk membacanya).
   const [mode, setMode] = useState("dana");
-  const [pwGaji, setPwGaji] = useState("");
+  const [pwGaji, setPwGaji] = useState(sandiDariSesi);
   const [draftGaji, setDraftGaji] = useState(null); // null = belum dimuat
   const [muatGaji, setMuatGaji] = useState(false);
   const [pilihGaji, setPilihGaji] = useState({}); // id -> true
@@ -545,6 +545,7 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
       setPilihGaji({});
     } catch (e) {
       setGalatGaji(e.message || "Gagal membaca gaji.");
+      if (/^(Username atau password|Username, password|Sesi login)/i.test(e.message || "")) setPwGaji("");
       setDraftGaji(null);
     } finally {
       setMuatGaji(false);
@@ -661,9 +662,9 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
             Pusat membayar gaji langsung ke karyawan dan mencatatnya di pembukuan Pusat. Di cabang tidak ada transaksi.
             Siapkan dulu gajinya sebagai <b>draft</b> di menu Penggajian.
           </div>
-          <Field label="Password akun Anda (untuk membaca data gaji)">
+          <Field label={pwGaji === PAKAI_SESI ? "Data gaji" : "Password akun Anda (untuk membaca data gaji)"}>
             <div className="flex gap-2">
-              <input type="password" className={inputClass} value={pwGaji} onChange={(e) => setPwGaji(e.target.value)} autoComplete="current-password" />
+              {pwGaji !== PAKAI_SESI && <input type="password" className={inputClass} value={pwGaji} onChange={(e) => setPwGaji(e.target.value)} autoComplete="current-password" />}
               <button type="button" disabled={!peminta || !pwGaji || muatGaji} onClick={muatDraftGaji} className="text-xs px-3 rounded-lg border border-slate-600 text-slate-200 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap">
                 {muatGaji ? "Memuat…" : "Muat gaji draft"}
               </button>
@@ -771,7 +772,7 @@ function FormTolak({ p, namaEnt, saving, onClose, onSubmit }) {
 
 // Persetujuan pengajuan jenis gaji: Pusat membayar gaji langsung ke karyawan, sistem mencatat pembukuannya.
 function FormSetujuiGaji({ p, namaEnt, rekeningList, bolehBayar, saving, onClose, onSubmit }) {
-  const [pw, setPw] = useState("");
+  const [pw, setPw] = useState(sandiDariSesi);
   const [rek, setRek] = useState("");
   const [buktiBaris, setBuktiBaris] = useState({}); // id gaji -> [File] bukti transfer karyawan itu (opsional)
   const [rekBaris, setRekBaris] = useState({}); // id gaji -> rekening khusus karyawan itu (mis. sebagian cash, sebagian transfer)
@@ -883,9 +884,13 @@ function FormSetujuiGaji({ p, namaEnt, rekeningList, bolehBayar, saving, onClose
           {rekeningList.map((r) => <option key={r.kode} value={r.kode}>{r.label}</option>)}
         </select>
       </Field>
-      <Field label="Password akun Anda">
-        <input type="password" className={inputClass} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
-      </Field>
+      {pw !== PAKAI_SESI ? (
+        <Field label="Password akun Anda">
+          <input type="password" className={inputClass} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+        </Field>
+      ) : (
+        <button type="button" onClick={() => setPw("")} className="text-[11px] text-slate-500 underline mb-2">Sesi login bermasalah? Pakai password</button>
+      )}
       <div className="text-[11px] text-slate-500 mb-3">
         Pusat: pengeluaran gaji dari rekening Pusat (kas Pusat berkurang), ditandai untuk {namaEnt(p.entitas_peminta)}. {namaEnt(p.entitas_peminta)}: tidak ada transaksi.
       </div>
