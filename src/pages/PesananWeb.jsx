@@ -30,36 +30,69 @@ export default function PesananWeb({ showToast, sub = "pesanan" }) {
   return <DaftarPesanan showToast={showToast} />;
 }
 
-// Lupa PIN pelanggan toko web: hanya atas permintaan dari nomor WA yang sama dengan akunnya.
+// Lupa PIN pelanggan toko web. Admin memilih dari daftar (bernama), tidak mereset dari nomor yang diketik langsung.
 function ResetPin({ entitas }) {
+  const [minta, setMinta] = useState(null); // permintaan masuk
   const [wa, setWa] = useState("");
+  const [cari, setCari] = useState(null);
   const [hasil, setHasil] = useState(null);
-  if (!["owner", "superadmin", "superappa"].includes(getSession()?.role)) {
-    return <p className="text-sm">Hanya owner dan superadmin yang bisa mereset PIN.</p>;
-  }
+  const [galat, setGalat] = useState("");
+  const boleh = ["owner", "superadmin", "superappa"].includes(getSession()?.role);
 
-  const reset = async () => {
-    if (!window.confirm(`Reset PIN untuk ${wa}? Pastikan permintaannya datang dari nomor ini.`)) return;
+  const rpc = (nama, body) => panggil(`rpc/${nama}`, { method: "POST", body: JSON.stringify(body) });
+  const muat = useCallback(
+    (nomor = null) => panggil("rpc/web_daftar_reset", { method: "POST", body: JSON.stringify({ p_entitas: entitas || null, p_wa: nomor }) }),
+    [entitas]
+  );
+  const muatMinta = useCallback(() => muat().then(setMinta).catch((e) => setGalat(e.message)), [muat]);
+  useEffect(() => { if (boleh) muatMinta(); }, [boleh, muatMinta]);
+
+  if (!boleh) return <p className="text-sm">Hanya owner dan superadmin yang bisa mereset PIN.</p>;
+
+  const reset = async (a) => {
+    if (!window.confirm(`Reset PIN akun ${a.nama} (${a.wa})?`)) return;
     try {
-      setHasil(await panggil("rpc/web_reset_pin", { method: "POST", body: JSON.stringify({ p_wa: wa, p_entitas: entitas || null }) }));
+      setHasil(await rpc("web_reset_pin", { p_wa: a.wa, p_entitas: a.entitas }));
+      setCari(null);
+      muatMinta();
     } catch (e) {
-      setHasil({ galat: e.message });
+      setGalat(e.message);
     }
   };
 
+  const baris = (a) => (
+    <div key={a.entitas + a.wa} className="flex items-center justify-between gap-3 border border-slate-700 rounded-lg px-3 py-2 mb-2">
+      <div>
+        <p className="font-semibold">{a.nama} <span className="text-slate-400 font-normal">· {a.entitas}</span></p>
+        <p className="text-slate-400">{a.wa}{a.minta ? ` · diminta ${new Date(a.minta).toLocaleString("id-ID")}` : ""}</p>
+      </div>
+      <button type="button" onClick={() => reset(a)} className="rounded-lg border border-slate-500 px-3 py-1.5 whitespace-nowrap">Reset PIN</button>
+    </div>
+  );
+
   return (
     <div className="text-sm">
-      <div className="flex gap-2 mt-2">
-        <input className={KOLOM} type="tel" value={wa} onChange={(e) => { setWa(e.target.value); setHasil(null); }} placeholder="Nomor WA pelanggan" />
-        <button type="button" onClick={reset} disabled={!wa.trim()} className="rounded-lg border border-slate-500 px-3 whitespace-nowrap disabled:opacity-50">Reset PIN</button>
-      </div>
-      {hasil?.galat && <p className="text-red-400 mt-2">{hasil.galat}</p>}
+      {galat && <p className="text-red-400 mb-2">{galat}</p>}
       {hasil?.pin && (
-        <p className="mt-2">
+        <p className="mb-3">
           PIN baru {hasil.nama}: <b>{hasil.pin}</b>{" "}
           <a className="underline" target="_blank" rel="noreferrer" href={`https://wa.me/${hasil.wa}?text=${encodeURIComponent(`Halo ${hasil.nama}, PIN baru akun toko kamu: ${hasil.pin}`)}`}>Kirim lewat WhatsApp</a>
         </p>
       )}
+      <div className="flex justify-between mb-2">
+        <p className="font-semibold">Permintaan masuk</p>
+        <button type="button" className="underline" onClick={muatMinta}>Muat ulang</button>
+      </div>
+      {minta?.length === 0 && <p className="text-slate-400 mb-2">Belum ada permintaan.</p>}
+      {minta?.map(baris)}
+
+      <p className="font-semibold mt-4 mb-2">Cari manual</p>
+      <form className="flex gap-2 mb-2" onSubmit={(e) => { e.preventDefault(); muat(wa).then(setCari).catch((er) => setGalat(er.message)); }}>
+        <input className={KOLOM} type="tel" required value={wa} onChange={(e) => { setWa(e.target.value); setCari(null); }} placeholder="Nomor WA pelanggan" />
+        <button className="rounded-lg border border-slate-500 px-3">Cari</button>
+      </form>
+      {cari?.length === 0 && <p className="text-slate-400">Nomor ini belum terdaftar.</p>}
+      {cari?.map(baris)}
     </div>
   );
 }

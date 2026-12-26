@@ -43,6 +43,10 @@ export default function LoginToko({ panggil, entitas, awal, waToko, onMasuk, onT
         {isian("pin", daftar ? "Buat PIN (6 angka)" : "PIN", { type: "password", inputMode: "numeric", autoComplete: daftar ? "new-password" : "current-password" })}
         {!daftar && waToko && (
           <a className="block text-sm text-[color:var(--toko,#004aad)] mb-3" target="_blank" rel="noreferrer"
+            onClick={(e) => {
+              if (f.wa.replace(/\D/g, "").length < 9) { e.preventDefault(); return setGalat("Isi nomor WhatsApp dulu, lalu tekan Lupa PIN."); }
+              panggil("web_minta_reset", { p_entitas: entitas, p_wa: f.wa }).catch(() => {});
+            }}
             href={`https://wa.me/${waToko}?text=${encodeURIComponent("Halo admin, saya lupa PIN akun toko. Mohon dibantu reset.")}`}>Lupa PIN?</a>
         )}
         {galat && <p className="text-sm text-red-600 mb-3">{galat}</p>}
