@@ -18,6 +18,15 @@ const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-
 export default function PesananWeb({ showToast, sub = "pesanan" }) {
   if (sub === "pengaturan") return <PengaturanPesananWeb showToast={showToast} />;
   if (sub === "tampilan") return <PengaturanTampilanWeb showToast={showToast} />;
+  if (sub === "pin") {
+    return (
+      <div className="max-w-md">
+        <h1 className="text-lg font-bold mb-1">Reset PIN Pelanggan</h1>
+        <p className="text-sm text-slate-400 mb-4">Untuk pelanggan toko web yang lupa PIN. Masukkan nomor WA yang mengirim permintaan.</p>
+        <ResetPin entitas={entitasBacaSaatIni()} />
+      </div>
+    );
+  }
   return <DaftarPesanan showToast={showToast} />;
 }
 
@@ -25,7 +34,9 @@ export default function PesananWeb({ showToast, sub = "pesanan" }) {
 function ResetPin({ entitas }) {
   const [wa, setWa] = useState("");
   const [hasil, setHasil] = useState(null);
-  if (!["owner", "superadmin", "superappa"].includes(getSession()?.role)) return null;
+  if (!["owner", "superadmin", "superappa"].includes(getSession()?.role)) {
+    return <p className="text-sm">Hanya owner dan superadmin yang bisa mereset PIN.</p>;
+  }
 
   const reset = async () => {
     if (!window.confirm(`Reset PIN untuk ${wa}? Pastikan permintaannya datang dari nomor ini.`)) return;
@@ -37,8 +48,7 @@ function ResetPin({ entitas }) {
   };
 
   return (
-    <details className="mb-3 text-sm">
-      <summary className="cursor-pointer">Reset PIN pelanggan</summary>
+    <div className="text-sm">
       <div className="flex gap-2 mt-2">
         <input className={KOLOM} type="tel" value={wa} onChange={(e) => { setWa(e.target.value); setHasil(null); }} placeholder="Nomor WA pelanggan" />
         <button type="button" onClick={reset} disabled={!wa.trim()} className="rounded-lg border border-slate-500 px-3 whitespace-nowrap disabled:opacity-50">Reset PIN</button>
@@ -50,7 +60,7 @@ function ResetPin({ entitas }) {
           <a className="underline" target="_blank" rel="noreferrer" href={`https://wa.me/${hasil.wa}?text=${encodeURIComponent(`Halo ${hasil.nama}, PIN baru akun toko kamu: ${hasil.pin}`)}`}>Kirim lewat WhatsApp</a>
         </p>
       )}
-    </details>
+    </div>
   );
 }
 
@@ -155,7 +165,6 @@ function DaftarPesanan({ showToast }) {
         </div>
       )}
       {galat && <p className="text-sm text-red-500">{galat}</p>}
-      <ResetPin entitas={ent} />
       {!galat && !daftar && <p className="text-sm">Memuat…</p>}
       {daftar?.length === 0 && <p className="text-sm">Belum ada pesanan.</p>}
       {daftar?.map((p) => (
