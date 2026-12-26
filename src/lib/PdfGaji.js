@@ -74,6 +74,18 @@ export function komponenGaji(g) {
   return isi;
 }
 
+// Rekap absensi dibaca dari catatan hasil Hitung Otomatis. Tarif harian = gaji pokok / hari masuk,
+// hanya untuk gaji mingguan dan hanya kalau hasil baginya bulat.
+const POLA_ABSEN = /(?:Gaji [a-z]+ dari absensi: )?hadir (\d+) dari (\d+) hari, telat (\d+), sakit (\d+), izin (\d+), tanpa keterangan (\d+)\.?\s*/i;
+function rekapAbsensi(g, gajiPokok) {
+  const teks = String(g.catatan || "");
+  const m = teks.match(POLA_ABSEN);
+  if (!m) return { absen: null, tarif: 0 };
+  const [, masuk, hari, telat, sakit, izin, alpa] = m.map(Number);
+  const tarif = /gaji mingguan/i.test(teks) && masuk > 0 && gajiPokok > 0 && gajiPokok % masuk === 0 ? gajiPokok / masuk : 0;
+  return { absen: { masuk, hari, telat, sakit, izin, alpa }, tarif };
+}
+
 const aman = (t) => String(t || "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
 
 // =========================================================
@@ -120,60 +132,59 @@ export function buatPdfSlipGaji({ daftar, identitas }) {
     };
     baris("Nama", k?.nama || "-");
     baris("ID Karyawan", k?.id_karyawan || "-");
-    if (k?.jabatan) baris("Jabatan", k.jabatan);
+    const jabatan = k?.jabatan || k?.bagian || k?.divisi; // diisi di Data Karyawan > Data diri
+    if (jabatan) baris("Jabatan", jabatan);
     baris("Periode", labelPeriodePdf(g.periode));
     baris("Status", STATUS_LABEL[g.status] || g.status || "-");
     if (g.diterima_pada) baris("Diterima", tglWaktuWib(g.diterima_pada));
 
-    // Tabel rincian
+    const { absen, tarif } = rekapAbsensi(g, kom.gaji_pokok);
+    // Tabel gaji mendatar: satu baris judul, satu baris angka.
     y += 3;
+    const kolom = [
+      ["Gaji Pokok", tarif ? `${rp(tarif)}/hari` : rp(kom.gaji_pokok)],
+      ["Masuk", absen ? `${absen.masuk} hari` : "-"],
+      ["Premi Kehadiran", rp(kom.premi_kehadiran)],
+      ["Premi Jabatan", rp(kom.premi_jabatan)],
+      ...(kom.bonus > 0 ? [["Bonus", rp(kom.bonus)]] : []),
+      ["Total", rp(total)],
+    ];
+    const lebar = (W - 2 * M) / kolom.length;
     doc.setFillColor(...BLUE_HEADER);
-    doc.rect(M, y, W - 2 * M, 7, "F");
+    doc.rect(M, y, W - 2 * M, 10, "F");
     doc.setTextColor(...WHITE);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.text("Komponen", M + 3, y + 4.8);
-    doc.text("Jumlah", W - M - 3, y + 4.8, { align: "right" });
-    y += 7;
-
-    const tampil = KOMPONEN.filter((c) => kom[c.k] > 0);
-    if (tampil.length === 0) tampil.push(KOMPONEN[0]);
-    tampil.forEach((c, i) => {
-      if (i % 2 === 1) {
-        doc.setFillColor(...BLUE_LIGHT);
-        doc.rect(M, y, W - 2 * M, 7, "F");
-      }
-      doc.setTextColor(...BLACK);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9.5);
-      doc.text(c.l, M + 3, y + 4.8);
-      doc.text(rp(kom[c.k]), W - M - 3, y + 4.8, { align: "right" });
-      y += 7;
+    doc.setFontSize(8);
+    kolom.forEach(([judul], i) => {
+      const bagian = doc.splitTextToSize(judul, lebar - 2);
+      doc.text(bagian, M + lebar * (i + 0.5), y + (bagian.length > 1 ? 4.2 : 6), { align: "center" });
     });
+    y += 10;
+    doc.setTextColor(...BLACK);
     doc.setDrawColor(...GREY_LINE);
     doc.setLineWidth(0.3);
-    doc.line(M, y, W - M, y);
-
-    // Total
-    doc.setFillColor(...NAVY);
-    doc.rect(M, y + 1.5, W - 2 * M, 9, "F");
-    doc.setTextColor(...WHITE);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10.5);
-    doc.text("TOTAL DITERIMA", M + 3, y + 7.6);
-    doc.text(rp(total), W - M - 3, y + 7.6, { align: "right" });
+    kolom.forEach(([, nilai], i) => {
+      doc.setFont("helvetica", i === kolom.length - 1 ? "bold" : "normal");
+      doc.setFontSize(kolom.length > 5 ? 7.5 : 8.5);
+      doc.rect(M + lebar * i, y, lebar, 9);
+      doc.text(nilai, M + lebar * (i + 0.5), y + 5.8, { align: "center" });
+    });
     y += 14;
-
-    // Catatan
-    if (g.catatan) {
-      doc.setTextColor(...GREY_TEXT);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8);
-      doc.text("Catatan", M, y);
-      y += 4;
+    if (absen) {
       doc.setFont("helvetica", "normal");
-      doc.splitTextToSize(bersih(g.catatan), W - 2 * M).slice(0, 6).forEach((l) => { doc.text(l, M, y); y += 3.8; });
+      doc.setFontSize(8.5);
+      doc.text(`Izin ${absen.izin} hari  |  Sakit ${absen.sakit} hari  |  Absen ${absen.alpa} hari  |  Telat ${absen.telat} kali`, M, y);
+      y += 6;
     }
+
+    // Catatan: hanya periode gaji.
+    doc.setTextColor(...GREY_TEXT);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.text("Catatan", M, y);
+    y += 4;
+    doc.setFont("helvetica", "normal");
+    doc.text("Periode " + bersih(labelPeriodePdf(g.periode)), M, y);
 
     // Tanda tangan
     const yTtd = H - 42;
