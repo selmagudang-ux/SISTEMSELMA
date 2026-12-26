@@ -303,7 +303,7 @@ export default function Keuangan({ sub: subProp, keuanganTransaksi = [], pesanan
       );
     }
     if (tab === "penggunaan") {
-      return bungkus(<PenggunaanRekening master={lingkup.master} entitasKode={kodeAktif} kodeHolding={kodeHolding} reload={reload} showToast={showToast} tambahan={<PengaturanUangWeb master={lingkup.master} entitasKode={kodeAktif} showToast={showToast} />} />, barTab);
+      return bungkus(<PenggunaanRekening master={lingkup.master} entitasKode={kodeAktif} kodeHolding={kodeHolding} reload={reload} showToast={showToast} tambahan={<PengaturanUangWeb kelasPilihan={inputClass} master={lingkup.master} entitasKode={kodeAktif} showToast={showToast} />} />, barTab);
     }
     if (tab === "log") {
       return bungkus(<LogKeterangan keuanganTransaksi={lingkup.transaksi} master={lingkup.master} reload={reload} showToast={showToast} />, barTab);

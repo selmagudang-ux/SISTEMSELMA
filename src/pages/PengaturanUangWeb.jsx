@@ -5,9 +5,8 @@ import { panggil } from "../lib/pesananWebApi";
 // Keuangan > Pengaturan: ke rekening mana uang pesanan web (yang ditandai Lunas) dicatat.
 // Pencatatannya sendiri dikerjakan database (keuangan_web.sql).
 const KOSONG = { rekening_transfer: "", rekening_qris: "", kategori: "" };
-const KOLOM = "w-64 max-w-full rounded-lg border border-slate-700 bg-slate-950 text-slate-200 px-2 py-1.5 text-sm";
 
-export default function PengaturanUangWeb({ master, entitasKode, showToast }) {
+export default function PengaturanUangWeb({ master, entitasKode, showToast, kelasPilihan }) {
   const ent = entitasKode || entitasBacaSaatIni();
   const [isi, setIsi] = useState(null);
   const [galat, setGalat] = useState("");
@@ -21,48 +20,49 @@ export default function PengaturanUangWeb({ master, entitasKode, showToast }) {
       .catch((e) => setGalat(e.message));
   }, [ent]);
 
-  const simpan = async () => {
+  // Tersimpan otomatis seperti baris lain; database mewajibkan rekening transfer + kategori.
+  const simpan = async (k, v) => {
+    const baru = { ...isi, [k]: v };
+    setIsi(baru);
+    if (!baru.rekening_transfer || !baru.kategori) return;
     setProses(true);
     try {
       const hasil = await panggil("web_keuangan?on_conflict=entitas", {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify({ entitas: ent, rekening_transfer: isi.rekening_transfer, rekening_qris: isi.rekening_qris || null, kategori: isi.kategori }),
+        body: JSON.stringify({ entitas: ent, rekening_transfer: baru.rekening_transfer, rekening_qris: baru.rekening_qris || null, kategori: baru.kategori }),
       });
       if (!hasil?.length) throw new Error("Tidak punya akses menyimpan.");
       showToast?.("Pengaturan uang web disimpan.");
-    } catch (e) { showToast?.(e.message, "err"); } finally { setProses(false); }
+    } catch (e) { setIsi(isi); showToast?.(e.message, "err"); } finally { setProses(false); }
   };
 
-  const pilih = (label, desc, k, daftar, kosong) => (
-    <label className="flex flex-wrap items-center justify-between gap-2">
-      <span className="min-w-0">
-        <span className="block text-sm text-slate-200">{label}</span>
-        <span className="block text-[11px] text-slate-500">{desc}</span>
-      </span>
-      <select value={isi[k] || ""} onChange={(e) => setIsi({ ...isi, [k]: e.target.value })} className={KOLOM}>
-        <option value="">{kosong}</option>
-        {(daftar || []).map((r) => <option key={r.kode} value={r.kode}>{r.label}</option>)}
-      </select>
-    </label>
+  if (!ent) return null;
+  if (galat || !isi) return <div className={`px-4 py-3 text-xs ${galat ? "text-red-400" : "text-slate-400"}`}>{galat || "Memuat pengaturan uang web…"}</div>;
+
+  const belum = !isi.rekening_transfer || !isi.kategori;
+  // Baris-baris ini jadi saudara baris Penggunaan Rekening, jadi warnanya ikut berselang-seling.
+  const baris = (label, desc, k, daftar, kosong, pakaiKode) => (
+    <div className="px-4 py-3 odd:bg-slate-900 even:bg-slate-950">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-sm text-slate-200">{label}</div>
+          <div className="text-[11px] text-slate-500">{desc}</div>
+        </div>
+        <select value={isi[k] || ""} disabled={proses} onChange={(e) => simpan(k, e.target.value)} className={`${kelasPilihan} w-64 max-w-full disabled:opacity-50`}>
+          <option value="">{kosong}</option>
+          {(daftar || []).map((r) => <option key={r.kode} value={r.kode}>{pakaiKode ? `${r.label} (${r.kode})` : r.label}</option>)}
+        </select>
+      </div>
+      {belum && k !== "rekening_qris" && !isi[k] && <div className="text-[11px] text-amber-400 mt-1.5">Belum tersimpan: rekening transfer dan kategori wajib dipilih.</div>}
+    </div>
   );
 
-  if (!ent) return null;
-  // Dipasang di dalam kartu Penggunaan Rekening, jadi tidak punya kartu sendiri.
   return (
-    <div className="px-4 py-3 space-y-3 border-t border-slate-800">
-      {galat && <p className="text-xs text-red-400">{galat}</p>}
-      {!galat && !isi && <p className="text-xs text-slate-400">Memuat pengaturan uang web…</p>}
-      {isi && (
-        <>
-          {pilih("Pesanan web: transfer bank", "Uang pesanan web yang ditandai Lunas", "rekening_transfer", master.rekening, "Pilih rekening")}
-          {pilih("Pesanan web: QRIS", "Pembayaran web lewat QRIS", "rekening_qris", master.rekening, "Sama dengan transfer")}
-          {pilih("Pesanan web: kategori", "Kategori pemasukannya", "kategori", master.kategori_masuk, "Pilih kategori")}
-          <div className="flex justify-end">
-            <button type="button" onClick={simpan} disabled={proses || !isi.rekening_transfer || !isi.kategori} className="rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold px-4 py-2 disabled:opacity-50">{proses ? "Menyimpan…" : "Simpan pengaturan web"}</button>
-          </div>
-        </>
-      )}
-    </div>
+    <>
+      {baris("Pesanan web: transfer bank", "Uang pesanan web yang ditandai Lunas", "rekening_transfer", master.rekening, "Pilih rekening", true)}
+      {baris("Pesanan web: QRIS", "Pembayaran web lewat QRIS", "rekening_qris", master.rekening, "Sama dengan transfer", true)}
+      {baris("Pesanan web: kategori", "Kategori pemasukan pesanan web", "kategori", master.kategori_masuk, "Pilih kategori")}
+    </>
   );
 }
