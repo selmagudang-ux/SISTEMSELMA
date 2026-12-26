@@ -91,7 +91,7 @@ const aman = (t) => String(t || "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-
 // =========================================================
 // SLIP GAJI
 // =========================================================
-// daftar: [{ gaji, karyawan: { nama, id_karyawan, divisi?, bagian? } }]
+// daftar: [{ gaji, karyawan: { nama, id_karyawan, divisi?, bagian?, kepala? } }]
 // identitas: { nama, alamat: [] }
 export function buatPdfSlipGaji({ daftar, identitas }) {
   const W = 148, H = 210; // A5 portrait
@@ -132,9 +132,9 @@ export function buatPdfSlipGaji({ daftar, identitas }) {
     };
     baris("Nama", k?.nama || "-");
     baris("ID Karyawan", k?.id_karyawan || "-");
-    // Divisi & Bagian diisi di menu Absensi (Data Karyawan / Struktur Divisi). Jabatan = bagian karyawan.
+    // Divisi & Bagian diisi di menu Absensi (Data Karyawan / Struktur Divisi). Jabatan = bagian karyawan, kecuali Kepala Divisi.
     baris("Divisi", String(k?.divisi || "").trim() || "-");
-    baris("Jabatan", String(k?.jabatan || k?.bagian || "").trim() || "-");
+    baris("Jabatan", k?.kepala ? `Kepala Divisi ${String(k.divisi).trim()}` : String(k?.jabatan || k?.bagian || "").trim() || "-");
     baris("Periode", labelPeriodePdf(g.periode));
     baris("Status", STATUS_LABEL[g.status] || g.status || "-");
     if (g.diterima_pada) baris("Diterima", tglWaktuWib(g.diterima_pada));

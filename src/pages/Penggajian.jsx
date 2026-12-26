@@ -17,6 +17,7 @@ import { BUKTI_ACCEPT, urlAdalahPdf } from "../lib/bukti";
 import PratinjauBerkas from "../components/PratinjauBerkas";
 import { muatBuktiGaji, simpanBuktiGaji, hapusBuktiGaji, sinkronBuktiKeKeuangan, sinkronBuktiTertunda } from "../lib/buktiGaji";
 import { listKaryawan, entitasAbsensi, pilihEntitasAbsensi } from "../lib/absensi";
+import { tandaiKepalaDivisi } from "../lib/divisi";
 import { hitungGajiOtomatis, daftarPengaturanGaji, buktiLiveHost } from "../lib/gajiOtomatis";
 import PengaturanGaji from "../components/PengaturanGaji";
 import SesiLive from "../components/SesiLive";
@@ -622,7 +623,7 @@ export default function Penggajian({ session, master, showToast }) {
         let buktiSlip = [];
         try {
           if (!slipGajiSebagaiFile) throw new Error("PdfGaji tidak termuat");
-          const file = slipGajiSebagaiFile({ daftar: k.daftar.map((g) => ({ gaji: g, karyawan: peta.get(g.karyawan_id) })), identitas: identitasGaji() });
+          const file = slipGajiSebagaiFile({ daftar: await tandaiKepalaDivisi(k.daftar.map((g) => ({ gaji: g, karyawan: peta.get(g.karyawan_id) }))), identitas: identitasGaji() });
           buktiSlip = [await unggahBukti(file, `slip-gaji-${k.kunci === "per_jam" ? "hostlive-" : ""}${ent}`)];
         } catch {
           showToast?.("Slip gaji gagal dilampirkan, pengajuan tetap dikirim tanpa lampiran.", "err");
@@ -787,7 +788,7 @@ export default function Penggajian({ session, master, showToast }) {
     setSibuk(`wa-${g.id}`);
     try {
       const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
-      const file = slipGajiSebagaiFile({ daftar: [{ gaji: g, karyawan: kar }], identitas: identitasGaji() });
+      const file = slipGajiSebagaiFile({ daftar: await tandaiKepalaDivisi([{ gaji: g, karyawan: kar }]), identitas: identitasGaji() });
       const komponen = KOMPONEN.filter((c) => angka(g[c.k]) > 0).map((c) => `- ${c.l}: ${fmtRp(g[c.k])}`);
       const buktiUrls = buktiGaji.get(g.id) || [];
       const bagian = [{ jenis: "pdf", buf: await file.arrayBuffer() }];
@@ -883,7 +884,7 @@ export default function Penggajian({ session, master, showToast }) {
     setSibuk("slip");
     try {
       const { simpanPdfSlipGaji } = await import("../lib/PdfGaji");
-      simpanPdfSlipGaji({ daftar, identitas: identitasGaji() });
+      simpanPdfSlipGaji({ daftar: await tandaiKepalaDivisi(daftar), identitas: identitasGaji() });
     } catch {
       showToast?.("Gagal membuat slip gaji.", "err");
     } finally {

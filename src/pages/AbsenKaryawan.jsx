@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Clock, Loader2, AlertCircle, MapPin, LogOut, KeyRound, CheckCircle2, QrCode, Wallet, History, Download, Video, Trash2 } from "lucide-react";
 import { gantiPasswordKaryawan, getAbsensiSettings, hitungJarakMeter, submitAbsen, daftarShift, absenHariIni } from "../lib/absensi";
+import { tandaiKepalaDivisi } from "../lib/divisi";
 import { fmtRp, lihatGajiDariQr, konfirmasiGajiDiterima, riwayatGajiKaryawan, labelPeriodeGaji } from "../lib/api";
 import { ScanKameraModal } from "../components/ScanKamera";
 import { sb } from "../lib/api";
@@ -397,10 +398,10 @@ function KartuGaji({ session }) {
         .then((r) => r?.[0])
         .catch(() => null);
       simpanPdfSlipGaji({
-        daftar: [{
+        daftar: await tandaiKepalaDivisi([{
           gaji: { ...g, status: "diterima", diterima_pada: g.diterima_pada || new Date().toISOString() },
-          karyawan: { nama: session.nama, id_karyawan: session.id_karyawan, divisi: kar?.divisi, bagian: kar?.bagian },
-        }],
+          karyawan: { nama: session.nama, id_karyawan: session.id_karyawan, id: session.id, divisi: kar?.divisi, bagian: kar?.bagian },
+        }]),
         identitas: { nama: session.entitas_nama || session.nama_perusahaan || "", alamat: [] },
       });
     } catch {

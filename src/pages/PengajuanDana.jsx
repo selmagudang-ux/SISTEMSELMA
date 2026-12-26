@@ -4,6 +4,7 @@ import { Badge, EmptyState, ModalShell, Field, inputClass, InputRupiah, InputTan
 import { sb, fmtRp, PENANDA_ANTAR_ENTITAS, penandaUntukArah, daftarGaji, tandaiGajiDiterimaAdmin, labelPeriodeGaji, tandaiKeuanganGajiHostLive } from "../lib/api";
 import { daftarPengaturanGaji, buktiLiveHost } from "../lib/gajiOtomatis";
 import { listKaryawan } from "../lib/absensi";
+import { tandaiKepalaDivisi } from "../lib/divisi";
 import { bisa } from "../lib/constants";
 import { BUKTI_ACCEPT, fileAdalahPdf, daftarBukti, urlAdalahPdf } from "../lib/bukti";
 import PratinjauBerkas from "../components/PratinjauBerkas";
@@ -587,7 +588,7 @@ function FormAjukan({ entitasList, kodeHolding, entPemintaBoleh: entPemintaSemua
         try {
           const { slipGajiSebagaiFile } = await import("../lib/PdfGaji");
           const file = slipGajiSebagaiFile({
-            daftar: k.daftar.map((g) => ({ gaji: g, karyawan: { nama: g.nama, id_karyawan: g.id_karyawan, divisi: g.divisi, bagian: g.bagian } })),
+            daftar: await tandaiKepalaDivisi(k.daftar.map((g) => ({ gaji: g, karyawan: { id: g.karyawan_id, nama: g.nama, id_karyawan: g.id_karyawan, divisi: g.divisi, bagian: g.bagian } }))),
             identitas: { nama: labelEnt(peminta), alamat: [] },
           });
           buktiK = [await unggahBukti(file, `slip-gaji-${peminta}`), ...bukti];

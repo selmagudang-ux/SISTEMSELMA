@@ -43,3 +43,20 @@ export async function gantiNamaBagianKaryawan(divisi, lama, baru, entitas = enti
 }
 
 export const rapikan = (v) => String(v ?? "").trim();
+
+// Untuk slip gaji: tandai karyawan yang terdaftar sebagai Kepala Divisi di Struktur Divisi.
+// daftar: [{ gaji, karyawan: { id, divisi, ... } }]. Gagal dimuat = daftar dikembalikan apa adanya.
+export async function tandaiKepalaDivisi(daftar) {
+  const ids = [...new Set(daftar.map((d) => d.karyawan?.id).filter(Boolean))];
+  if (ids.length === 0) return daftar;
+  try {
+    const rows = await sb(`divisi_struktur?select=nama,kepala_karyawan_id&kepala_karyawan_id=in.(${ids.map(enc).join(",")})`);
+    return daftar.map((d) => {
+      const k = d.karyawan;
+      const kepala = !!k && (rows || []).some((r) => r.kepala_karyawan_id === k.id && rapikan(r.nama) === rapikan(k.divisi));
+      return kepala ? { ...d, karyawan: { ...k, kepala } } : d;
+    });
+  } catch {
+    return daftar;
+  }
+}
