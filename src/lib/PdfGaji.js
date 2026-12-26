@@ -93,6 +93,17 @@ const aman = (t) => String(t || "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-
 // =========================================================
 // daftar: [{ gaji, karyawan: { nama, id_karyawan, divisi?, bagian?, kepala? } }]
 // identitas: { nama, alamat: [] }
+// Jabatan di slip. Divisi yang namanya sudah berupa jabatan (Kepala Toko, Manager Toko, dst.) dipakai apa adanya,
+// supaya tidak tertulis "Kepala Divisi Kepala Toko".
+const NAMA_JABATAN = /^(kepala|manager|manajer|supervisor|koordinator|direktur|pimpinan|leader|wakil|asisten)\b/i;
+function jabatanSlip(k) {
+  const divisi = String(k?.divisi || "").trim();
+  const bagian = String(k?.jabatan || k?.bagian || "").trim();
+  if (NAMA_JABATAN.test(divisi)) return k?.kepala ? divisi : bagian || divisi;
+  if (k?.kepala) return `Kepala Divisi ${divisi}`;
+  return bagian || "-";
+}
+
 export function buatPdfSlipGaji({ daftar, identitas }) {
   const W = 148, H = 210; // A5 portrait
   const M = 12;
@@ -134,7 +145,7 @@ export function buatPdfSlipGaji({ daftar, identitas }) {
     baris("ID Karyawan", k?.id_karyawan || "-");
     // Divisi & Bagian diisi di menu Absensi (Data Karyawan / Struktur Divisi). Jabatan = bagian karyawan, kecuali Kepala Divisi.
     baris("Divisi", String(k?.divisi || "").trim() || "-");
-    baris("Jabatan", k?.kepala ? `Kepala Divisi ${String(k.divisi).trim()}` : String(k?.jabatan || k?.bagian || "").trim() || "-");
+    baris("Jabatan", jabatanSlip(k));
     baris("Periode", labelPeriodePdf(g.periode));
     baris("Status", STATUS_LABEL[g.status] || g.status || "-");
     if (g.diterima_pada) baris("Diterima", tglWaktuWib(g.diterima_pada));
