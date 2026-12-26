@@ -303,7 +303,7 @@ export default function Keuangan({ sub: subProp, keuanganTransaksi = [], pesanan
       );
     }
     if (tab === "penggunaan") {
-      return bungkus(<><PengaturanUangWeb master={lingkup.master} entitasKode={kodeAktif} showToast={showToast} /><PenggunaanRekening master={lingkup.master} entitasKode={kodeAktif} kodeHolding={kodeHolding} reload={reload} showToast={showToast} /></>, barTab);
+      return bungkus(<PenggunaanRekening master={lingkup.master} entitasKode={kodeAktif} kodeHolding={kodeHolding} reload={reload} showToast={showToast} tambahan={<PengaturanUangWeb master={lingkup.master} entitasKode={kodeAktif} showToast={showToast} />} />, barTab);
     }
     if (tab === "log") {
       return bungkus(<LogKeterangan keuanganTransaksi={lingkup.transaksi} master={lingkup.master} reload={reload} showToast={showToast} />, barTab);
@@ -3132,7 +3132,7 @@ function AkunKas({ keuanganTransaksi, master, reload, showToast }) {
 // Pengaturan "Penggunaan Rekening": rekening mana yang dipakai otomatis untuk tiap peran
 // (pembayaran supplier, ongkir barang datang, Toko Offline). Per entitas/PT.
 // Disimpan di master_data tipe "rekening_peran": kode = "<ENTITAS>:<peran>", label = kode rekening.
-function PenggunaanRekening({ master, entitasKode, kodeHolding, reload, showToast }) {
+function PenggunaanRekening({ master, entitasKode, kodeHolding, reload, showToast, tambahan }) {
   const [saving, setSaving] = useState(null);
   const kodeEnt = entitasKode || ENTITAS_DEFAULT;
   const rekening = master.rekening || [];
@@ -3203,6 +3203,7 @@ function PenggunaanRekening({ master, entitasKode, kodeHolding, reload, showToas
             </div>
           );
         })}
+        {tambahan}
       </div>
     </div>
   );
