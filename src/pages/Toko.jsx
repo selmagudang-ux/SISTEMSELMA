@@ -1,3 +1,4 @@
+import AlamatToko from "../components/AlamatToko";
 import AkunToko from "../components/AkunToko";
 import LoginToko from "../components/LoginToko";
 import BayarPesanan from "../components/BayarPesanan";
@@ -280,7 +281,7 @@ export default function Toko() {
     .catch(() => {});
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
   const [akunSimpan, setAkun] = useState(() => simpanan("akun", null));
-  const akun = akunSimpan?.entitas === kodePt ? akunSimpan : null; // akun berlaku per PT
+  const akun = akunSimpan?.entitas === kodePt && akunSimpan.token ? akunSimpan : null; // akun berlaku per PT
   const [mintaLogin, setMintaLogin] = useState(false);
   const [bukaAkun, setBukaAkun] = useState(false);
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
@@ -487,6 +488,12 @@ export default function Toko() {
 
   const produkDibuka = grup.find((g) => g.key === buka);
 
+  // Keluar juga menghapus data diri di HP ini (bisa saja HP dipakai bersama).
+  const keluarAkun = () => {
+    const kosong = { nama: "", wa: "", alamat: "", catatan: "" };
+    setAkun(null); simpan("akun", null); setPembeli(kosong); simpan("pembeli", kosong); setBukaAkun(false);
+  };
+
   const pesanLangsung = async () => {
     if (!akun) return setMintaLogin(true);
     setKirim({ proses: true, galat: "", hasil: null });
@@ -669,7 +676,7 @@ export default function Toko() {
             {buka === "pesanan" ? (
               <>
               {akun && (
-                <button onClick={() => { setAkun(null); simpan("akun", null); }} className="text-sm text-stone-500 underline mb-2">Keluar dari akun {akun.nama}</button>
+                <button onClick={keluarAkun} className="text-sm text-stone-500 underline mb-2">Keluar dari akun {akun.nama}</button>
               )}
               <LacakPesanan entitas={kodePt} namaSku={namaSku} waToko={profil.wa} waAwal={pembeli.wa} akun={akun} onMasuk={() => setMintaLogin(true)} />
               </>
@@ -695,6 +702,7 @@ export default function Toko() {
                 {keranjang.hemat > 0 && <div className="flex justify-between text-sm text-green-700 pt-2"><span>Hemat promo</span><span>- {fmtRp(keranjang.hemat)}</span></div>}
                 <div className="flex justify-between font-bold py-3"><span>Total{grosir ? " (grosir)" : ""}</span><span>{fmtRp(total)}</span></div>
                 {keranjang.kurangGrosir > 0 && <p className="text-xs text-stone-500 mb-2">Tambah {keranjang.kurangGrosir} pcs lagi untuk harga grosir.</p>}
+                {akun && <AlamatToko panggil={panggilRpc} token={akun.token} isian={pembeli} onPilih={(a) => { const x = { ...pembeli, ...a }; setPembeli(x); simpan("pembeli", x); }} />}
                 {[["nama", "Nama", "name"], ["wa", "Nomor WhatsApp", "tel"], ["alamat", "Alamat lengkap, kecamatan, kota", "street-address"], ["catatan", "Catatan (boleh kosong)", "off"]].map(([k, label, auto]) => (
                   <label key={k} className="block text-sm mb-2">
                     {label}
@@ -727,10 +735,8 @@ export default function Toko() {
           panggil={panggilRpc}
           entitas={kodePt}
           akun={akun}
-          alamat={pembeli.alamat}
-          onAlamat={(alamat) => { const x = { ...pembeli, alamat }; setPembeli(x); simpan("pembeli", x); }}
           onPesanan={() => { setBukaAkun(false); setBuka("pesanan"); }}
-          onKeluar={() => { setAkun(null); simpan("akun", null); setBukaAkun(false); }}
+          onKeluar={keluarAkun}
           onTutup={() => setBukaAkun(false)}
         />
       )}
@@ -745,7 +751,9 @@ export default function Toko() {
             const milik = { ...a, entitas: kodePt };
             setAkun(milik);
             simpan("akun", milik);
-            setPembeli((x) => ({ ...x, nama: x.nama || a.nama, wa: a.wa }));
+            const x = { ...pembeli, nama: pembeli.nama || a.nama, wa: a.wa, alamat: a.alamat || pembeli.alamat };
+            setPembeli(x);
+            simpan("pembeli", x);
             setMintaLogin(false);
           }}
         />

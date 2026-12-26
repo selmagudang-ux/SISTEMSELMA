@@ -13,7 +13,7 @@ export default function LoginToko({ panggil, entitas, awal, waToko, onMasuk, onT
     setProses(true);
     setGalat("");
     try {
-      const r = await panggil("web_akun_masuk", { p_entitas: entitas, p_wa: f.wa, p_pin: f.pin, p_nama: daftar ? f.nama : null });
+      const r = await panggil("web_masuk", { p_entitas: entitas, p_wa: f.wa, p_pin: f.pin, p_nama: daftar ? f.nama : null });
       if (r.galat) setGalat(r.galat);
       else onMasuk(r);
     } catch {

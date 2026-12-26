@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { X } from "lucide-react";
+import AlamatToko from "./AlamatToko";
 
 const KOLOM = "mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 text-base";
 const UTAMA = "w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3 disabled:opacity-50";
 
-export default function AkunToko({ panggil, entitas, akun, alamat, onAlamat, onPesanan, onKeluar, onTutup }) {
+export default function AkunToko({ panggil, entitas, akun, onPesanan, onKeluar, onTutup }) {
   const [pin, setPin] = useState({ lama: "", baru: "" });
   const [pesan, setPesan] = useState("");
   const [proses, setProses] = useState(false);
+  const [baru, setBaru] = useState({ nama: akun.nama, wa: akun.wa, alamat: "" });
 
   const ganti = async (e) => {
     e.preventDefault();
@@ -15,7 +17,7 @@ export default function AkunToko({ panggil, entitas, akun, alamat, onAlamat, onP
     try {
       const r = await panggil("web_ganti_pin", { p_entitas: entitas, p_wa: akun.wa, p_pin_lama: pin.lama, p_pin_baru: pin.baru });
       setPesan(r.galat || "PIN berhasil diganti.");
-      if (r.ok) setPin({ lama: "", baru: "" });
+      if (r.ok) { window.alert("PIN berhasil diganti. Silakan masuk lagi."); onKeluar(); return; }
     } catch {
       setPesan("Gagal terhubung. Coba lagi.");
     }
@@ -39,10 +41,11 @@ export default function AkunToko({ panggil, entitas, akun, alamat, onAlamat, onP
         </div>
         <p className="font-semibold">{akun.nama}</p>
         <p className="text-sm text-stone-500 mb-4">{akun.wa}</p>
-        <label className="block text-sm mb-4">
-          Alamat tersimpan di HP ini
-          <textarea rows={2} className={KOLOM} value={alamat} onChange={(e) => onAlamat(e.target.value)} />
-        </label>
+        <p className="text-sm font-semibold mb-2">Alamat saya</p>
+        <AlamatToko panggil={panggil} token={akun.token} isian={baru} onPilih={setBaru} bisaHapus />
+        {[["nama", "Nama penerima"], ["wa", "Nomor WA penerima"], ["alamat", "Alamat baru: jalan, kecamatan, kota"]].map(([k, l]) => (
+          <input key={k} className={`${KOLOM} mb-2 text-sm`} placeholder={l} value={baru[k]} onChange={(e) => setBaru((x) => ({ ...x, [k]: e.target.value }))} />
+        ))}
         <button type="button" onClick={onPesanan} className={UTAMA}>Riwayat pesanan</button>
         <details className="my-4">
           <summary className="cursor-pointer text-sm font-semibold">Ganti PIN</summary>
