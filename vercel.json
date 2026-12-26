@@ -22,6 +22,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/toko",
+      "destination": "/toko-pilih.html"
+    },
+    {
+      "source": "/toko/hold",
+      "destination": "/toko-hold.html"
+    },
+    {
       "source": "/toko/ops",
       "destination": "/toko-ops.html"
     },

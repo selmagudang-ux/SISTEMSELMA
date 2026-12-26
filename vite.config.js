@@ -15,7 +15,7 @@ const tulisVersi = () => ({
 // Pratinjau link di WhatsApp dibaca dari HTML mentah (JavaScript tidak dijalankan), jadi toko web
 // punya salinan index.html sendiri berjudul nama toko. Alamatnya diarahkan di vercel.json.
 // PT baru: tambahkan satu baris di sini dan dua rewrite di vercel.json.
-const TOKO = { ops: "Selma Acc Bandung", alvia: "Alivia Jewelry" };
+const TOKO = { pilih: "Selma Store", hold: "Selma Store", ops: "Selma Acc Bandung", alvia: "Alivia Jewelry" };
 const halamanToko = () => ({
   name: "halaman-toko",
   apply: "build",
