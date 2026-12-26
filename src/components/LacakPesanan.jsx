@@ -40,7 +40,7 @@ async function ambilPesanan(entitas, wa) {
 const Lencana = ({ warna, children }) => <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${warna}`}>{children}</span>;
 
 // namaSku: Map sku -> nama produk dari katalog toko (dipakai kalau nama di pesanan kosong).
-export default function LacakPesanan({ entitas, namaSku = new Map(), waToko = "", waAwal = "" }) {
+export default function LacakPesanan({ entitas, namaSku = new Map(), waToko = "", waAwal = "", akun, onMasuk }) {
   const [wa, setWa] = useState(() => bacaWa() || waAwal);
   const [masuk, setMasuk] = useState(() => !!bacaWa());
   const [daftar, setDaftar] = useState(null);
@@ -80,7 +80,7 @@ export default function LacakPesanan({ entitas, namaSku = new Map(), waToko = ""
     return (
       <div className="text-left space-y-3 pb-2">
         <button onClick={() => { setBayar(false); muat(wa); }} className="text-sm text-[color:var(--toko,#004aad)] font-semibold">← Kembali ke pesanan</button>
-        <BayarPesanan nomor={p.nomor} wa={wa} />
+        {akun ? <BayarPesanan nomor={p.nomor} wa={wa} /> : <button onClick={onMasuk} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3">Masuk untuk membayar</button>}
       </div>
     );
   }

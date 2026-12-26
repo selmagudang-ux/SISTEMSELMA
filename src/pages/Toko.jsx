@@ -1,3 +1,4 @@
+import LoginToko from "../components/LoginToko";
 import BayarPesanan from "../components/BayarPesanan";
 import LacakPesanan from "../components/LacakPesanan";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -249,6 +250,11 @@ const KartuProduk = memo(function KartuProduk({ id, judul, foto, habis, dipilih,
   );
 });
 
+function BayarAtauMasuk({ akun, nomor, onMasuk }) {
+  if (akun) return <BayarPesanan nomor={nomor} />;
+  return <button onClick={onMasuk} className="w-full rounded-xl bg-[color:var(--toko,#004aad)] text-white font-semibold py-3">Masuk untuk membayar</button>;
+}
+
 export default function Toko() {
   const kodeUrl = decodeURIComponent((window.location.pathname.match(/^\/toko\/([^/]+)/) || [])[1] || "");
   const [status, setStatus] = useState("memuat"); // memuat | siap | tidak-ada | gagal
@@ -272,6 +278,9 @@ export default function Toko() {
     .then((t) => setKuotaTerpakai(t && typeof t === "object" && !Array.isArray(t) ? t : {}))
     .catch(() => {});
   const nomorBayar = new URLSearchParams(window.location.search).get("bayar"); // tautan tagihan dari admin
+  const [akunSimpan, setAkun] = useState(() => simpanan("akun", null));
+  const akun = akunSimpan?.entitas === kodePt ? akunSimpan : null; // akun berlaku per PT
+  const [mintaLogin, setMintaLogin] = useState(false);
   const [pembeli, setPembeli] = useState(() => simpanan("pembeli", { nama: "", wa: "", alamat: "", catatan: "" }));
 
   useEffect(() => { setQty(simpanan(`keranjang-${kodeUrl}`, {})); }, [kodeUrl]);
@@ -477,6 +486,7 @@ export default function Toko() {
   const produkDibuka = grup.find((g) => g.key === buka);
 
   const pesanLangsung = async () => {
+    if (!akun) return setMintaLogin(true);
     setKirim({ proses: true, galat: "", hasil: null });
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/buat_pesanan_web`, {
@@ -652,9 +662,14 @@ export default function Toko() {
               <button aria-label="Tutup" onClick={() => setBuka(null)} className="w-10 h-10 flex items-center justify-center shrink-0"><X size={20} /></button>
             </div>
             {buka === "pesanan" ? (
-              <LacakPesanan entitas={kodePt} namaSku={namaSku} waToko={profil.wa} waAwal={pembeli.wa} />
+              <>
+              {akun && (
+                <button onClick={() => { setAkun(null); simpan("akun", null); }} className="text-sm text-stone-500 underline mb-2">Keluar dari akun {akun.nama}</button>
+              )}
+              <LacakPesanan entitas={kodePt} namaSku={namaSku} waToko={profil.wa} waAwal={pembeli.wa} akun={akun} onMasuk={() => setMintaLogin(true)} />
+              </>
             ) : buka === "bayar" ? (
-              <BayarPesanan nomor={nomorBayar} />
+              <BayarAtauMasuk akun={akun} nomor={nomorBayar} onMasuk={() => setMintaLogin(true)} />
             ) : produkDibuka ? (
               <>
                 {fotoBesar && <img src={fotoBesar} alt={produkDibuka.judul} className="w-full max-h-80 object-contain bg-stone-100 rounded-lg mb-2" />}
@@ -693,7 +708,7 @@ export default function Toko() {
                 {!profil.wa ? (
                   <p className="text-sm text-red-600">Nomor WhatsApp toko belum diisi.</p>
                 ) : lengkap ? (
-                  <a href={`https://wa.me/${profil.wa}?text=${encodeURIComponent(pesan)}`} className="flex items-center justify-center gap-2 rounded-xl border border-[color:var(--toko,#004aad)] text-[color:var(--toko,#004aad)] font-semibold py-3 mt-2"><MessageCircle size={18} /> Pesan lewat WhatsApp</a>
+                  <a href={`https://wa.me/${profil.wa}?text=${encodeURIComponent(pesan)}`} onClick={(e) => { if (!akun) { e.preventDefault(); setMintaLogin(true); } }} className="flex items-center justify-center gap-2 rounded-xl border border-[color:var(--toko,#004aad)] text-[color:var(--toko,#004aad)] font-semibold py-3 mt-2"><MessageCircle size={18} /> Pesan lewat WhatsApp</a>
                 ) : (
                   <p className="text-sm text-stone-500 mt-3">Isi nama, nomor WhatsApp, dan alamat untuk memesan.</p>
                 )}
@@ -701,6 +716,21 @@ export default function Toko() {
             )}
           </div>
         </div>
+      )}
+      {mintaLogin && (
+        <LoginToko
+          panggil={panggilRpc}
+          entitas={kodePt}
+          awal={pembeli}
+          onTutup={() => setMintaLogin(false)}
+          onMasuk={(a) => {
+            const milik = { ...a, entitas: kodePt };
+            setAkun(milik);
+            simpan("akun", milik);
+            setPembeli((x) => ({ ...x, nama: x.nama || a.nama, wa: a.wa }));
+            setMintaLogin(false);
+          }}
+        />
       )}
     </div>
   );
