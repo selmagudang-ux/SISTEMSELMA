@@ -362,6 +362,7 @@ export const NAV = [
             key: "pesanan-web", label: "Pesanan Web", icon: ShoppingBag,
             children: [
               { key: "pesanan", label: "Pesanan" },
+              { key: "laporan", label: "Laporan" },
               { key: "pengaturan", label: "Pengaturan" },
               { key: "tampilan", label: "Tampilan Web" },
               { key: "pelanggan", label: "Pelanggan Web" },
@@ -764,7 +765,7 @@ export const GRUP_AKSI = [
       { key: "grosir.edit_pembayaran", label: "Edit pembayaran pesanan grosir", bawaan: tak },
       { key: "grosir.pindah_ke_reseller", label: "Pindahkan pesanan grosir ke Reseller", bawaan: tak },
       { key: "grosir.hapus_pesanan", label: "Hapus permanen pesanan grosir yang dibatalkan", bawaan: dari("superadmin") },
-      { key: "pesananweb.hapus", label: "Hapus permanen Pesanan Web (yang baru atau sudah dibatalkan)", bawaan: dari("superadmin") },
+      { key: "pesananweb.hapus", label: "Hapus permanen Pesanan Web (stok dikembalikan)", bawaan: dari("superadmin") },
       { key: "grosir.hapus_deposit", label: "Hapus baris deposit pelanggan", bawaan: dari("superadmin") },
       // Tombol "Simpan PDF" di preview Nota Grosir. Bawaan: semua role boleh (sama seperti sebelum ada izin ini);
       // matikan per role di Pengaturan > Hak Akses kalau tidak ingin role itu mengunduh nota.

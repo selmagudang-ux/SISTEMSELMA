@@ -6,6 +6,7 @@ import { bisa } from "../lib/constants";
 import PelangganWeb from "./PelangganWeb";
 import PengaturanPesananWeb from "./PengaturanPesananWeb";
 import PengaturanTampilanWeb from "./PengaturanTampilanWeb";
+import LaporanPesananWeb from "./LaporanPesananWeb";
 
 // Alamat web jualan publik; dipakai di tautan tagihan yang dikirim ke pembeli.
 const TOKO_ORIGIN = "https://selmastore.vercel.app";
@@ -17,6 +18,7 @@ const STATUS = { baru: "Menunggu konfirmasi", dikonfirmasi: "Dikonfirmasi", diki
 const KOLOM = "w-full rounded-lg border border-slate-500 bg-transparent px-2 py-1.5";
 
 export default function PesananWeb({ showToast, sub = "pesanan" }) {
+  if (sub === "laporan") return <LaporanPesananWeb />;
   if (sub === "pengaturan") return <PengaturanPesananWeb showToast={showToast} />;
   if (sub === "tampilan") return <PengaturanTampilanWeb showToast={showToast} />;
   if (sub === "pelanggan") return <PelangganWeb />;
