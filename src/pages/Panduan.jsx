@@ -976,8 +976,8 @@ const SECTIONS = [
         langkah: [
           `Harian, gajian mingguan: gaji pokok = tarif x jumlah hari masuk. Premi tidak ikut.`,
           `Harian, gajian tanggal 23: hanya premi jabatan dan premi kehadiran. Gaji pokoknya sudah dibayar tiap minggu.`,
-          `Bulanan: gaji pokok = tarif dikurangi (tarif dibagi pembagi hari, dikali jumlah hari Tanpa Keterangan). Sakit dan izin tidak dipotong.`,
-          `Premi kehadiran hanya dibayar kalau masuk penuh sebulan (24 sampai 23), tidak pernah telat, dan tidak ada Sakit, Izin, atau Tanpa Keterangan. Hari Libur yang dicatat admin tidak mengurangi.`,
+          `Bulanan: gaji pokok = tarif dikurangi (tarif dibagi pembagi hari, dikali jumlah hari dipotong). Masuk dibayar, Libur tidak dipotong, selain itu dipotong (Sakit, Izin, Tanpa Keterangan, dan hari tanpa absen Masuk). Libur diambil dari Jadwal Kerja atau tanda Libur di Absensi.`,
+          `Premi kehadiran hanya dibayar kalau masuk penuh sebulan (24 sampai 23), tidak pernah telat, dan tidak ada Sakit, Izin, atau Tanpa Keterangan. Hari Libur (Jadwal Kerja atau Absensi) tidak mengurangi.`,
           `Premi jabatan dibayar penuh kalau nilainya diisi, tidak tergantung absensi.`,
           `Karyawan yang gaji pokoknya belum diisi dilewati. Isi saja manual.`,
         ],

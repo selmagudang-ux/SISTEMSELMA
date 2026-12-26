@@ -227,8 +227,8 @@ export default function PengaturanGaji({ pw, ent, karyawan, readOnly, showToast,
         <p>Cara hitung otomatis (dari data Absensi):</p>
         <p>• Harian, gajian mingguan: gaji pokok = tarif × jumlah hari masuk. Premi tidak ikut.</p>
         <p>• Harian, gajian tanggal 23: hanya premi jabatan dan premi kehadiran. Gaji pokok sudah dibayar per minggu.</p>
-        <p>• Bulanan: gaji pokok = tarif − (tarif ÷ pembagi hari × jumlah hari Tanpa Keterangan). Sakit dan izin tidak dipotong.</p>
-        <p>• Premi kehadiran hanya dibayar jika masuk penuh setiap hari selama periode 24 s/d 23 (sebulan), tidak pernah telat, dan tanpa Sakit, Izin, atau Tanpa Keterangan. Berlaku juga untuk karyawan harian yang gajiannya mingguan. Hari Libur yang dicatat admin tidak mengurangi.</p>
+        <p>• Bulanan: gaji pokok = tarif − (tarif ÷ pembagi hari × jumlah hari dipotong). Masuk dibayar, Libur tidak dipotong, selain itu dipotong (Sakit, Izin, Tanpa Keterangan, dan hari tanpa absen Masuk). Libur diambil dari Jadwal Kerja atau tanda Libur di Absensi.</p>
+        <p>• Premi kehadiran hanya dibayar jika masuk penuh setiap hari selama periode 24 s/d 23 (sebulan), tidak pernah telat, dan tanpa Sakit, Izin, atau Tanpa Keterangan. Berlaku juga untuk karyawan harian yang gajiannya mingguan. Hari Libur (Jadwal Kerja atau Absensi) tidak mengurangi.</p>
         <p>• Premi jabatan dibayar penuh bagi karyawan yang nilainya diisi, tidak tergantung absensi.</p>
         <p>• Host live: gaji pokok = jumlah gaji tiap sesi, bonus = jumlah bonus GMV (dari tab Sesi Live, bukan Absensi). Tanpa premi. Host tanpa sesi di periode itu dilewati.</p>
         <p>• Lembur dibayar langsung di hari itu, jadi tidak masuk hitungan otomatis. Kolom Bonus di Siapkan Gaji tetap bisa diisi manual untuk bonus lain.</p>
