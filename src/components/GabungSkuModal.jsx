@@ -30,7 +30,7 @@ export default function GabungSkuModal({ item, skuMaster, saving, onClose, onCon
     }
   };
 
-  const { stok_dipindah: stok = {}, ...catatan } = cek || {};
+  const { stok_dipindah: stok = {}, sku_baru: skuBaru, ...catatan } = cek || {};
 
   return (
     <ModalShell title="Gabungkan SKU" onClose={saving ? () => {} : onClose}>
@@ -56,7 +56,8 @@ export default function GabungSkuModal({ item, skuMaster, saving, onClose, onCon
           <div>
             <div>Stok dipindahkan: {Object.entries(stok).map(([pt, n]) => `${pt} ${n}`).join(", ") || "tidak ada"}.</div>
             <div>Catatan dipindahkan: {Object.entries(catatan).map(([k, n]) => `${k.split(".")[0]} ${n}`).join(", ") || "tidak ada"}.</div>
-            <div>Harga/HPP memakai milik SKU tujuan. Penggabungan tidak bisa dibatalkan dari sistem.</div>
+            {skuBaru && <div className="font-semibold">SKU {tujuan} BELUM ADA, akan dibuat baru. Periksa ejaannya.</div>}
+            <div>{skuBaru ? "Nama, harga, dan HPP disalin dari SKU lama." : "Harga/HPP memakai milik SKU tujuan."} Penggabungan tidak bisa dibatalkan dari sistem.</div>
           </div>
         </div>
       )}
