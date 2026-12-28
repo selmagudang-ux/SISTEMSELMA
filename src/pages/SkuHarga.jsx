@@ -797,7 +797,7 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
 
   const filtered = useMemo(() => skuMaster
     .filter((s) => {
-      if (!tampilkanNonaktif && s.nonaktif) return false;
+      if (!!s.nonaktif !== tampilkanNonaktif) return false; // tombol Nonaktif aktif = hanya SKU nonaktif
       if (hanyaPerubahan && !adaHargaBaruCheck(s)) return false;
       if (filterJenis === "set" && !adalahSet(s)) return false;
       if (filterJenis === "induk" && !adalahInduk(s)) return false;
@@ -843,14 +843,14 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
   // dengan toggle nonaktif (biar angkanya konsisten sama apa yang bisa
   // muncul kalau filter ini diaktifkan), tapi lepas dari filter q/kategori
   // supaya badge di checkbox selalu nunjukin total sebenarnya.
-  const jumlahSet = skuMaster.filter((s) => adalahSet(s) && (tampilkanNonaktif || !s.nonaktif)).length;
-  const jumlahInduk = skuMaster.filter((s) => adalahInduk(s) && (tampilkanNonaktif || !s.nonaktif)).length;
+  const jumlahSet = skuMaster.filter((s) => adalahSet(s) && !!s.nonaktif === tampilkanNonaktif).length;
+  const jumlahInduk = skuMaster.filter((s) => adalahInduk(s) && !!s.nonaktif === tampilkanNonaktif).length;
   const jumlahTidakSesuai = useMemo(
-    () => skuMaster.filter((s) => (tampilkanNonaktif || !s.nonaktif) && jenisSku(s) === "tidak").length,
+    () => skuMaster.filter((s) => !!s.nonaktif === tampilkanNonaktif && jenisSku(s) === "tidak").length,
     [skuMaster, tampilkanNonaktif]
   );
   const jumlahPerubahan = skuMaster.filter(
-    (s) => (tampilkanNonaktif || !s.nonaktif) && adaHargaBaruCheck(s)
+    (s) => !!s.nonaktif === tampilkanNonaktif && adaHargaBaruCheck(s)
   ).length;
 
   // Susunan tampilan: (1) grup "SKU tidak sesuai aturan" di paling atas, (2) sisanya per kategori > subkategori.
@@ -1120,7 +1120,7 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
         );
       })()}
       {bukaVarian && (() => {
-        const daftar = skuMaster.filter((x) => (tampilkanNonaktif || !x.nonaktif) && jenisSku(x) === "baku" && kunciModel(x) === bukaVarian);
+        const daftar = skuMaster.filter((x) => !!x.nonaktif === tampilkanNonaktif && jenisSku(x) === "baku" && kunciModel(x) === bukaVarian);
         if (!daftar.length) return null;
         const p0 = daftar[0];
         const kode = `${p0.bahan}${p0.peruntukan}${p0.kategori}-${p0.subkategori}-${p0.model}`;
