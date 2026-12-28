@@ -1582,6 +1582,9 @@ function MasterBarang({ skuMaster: skuMasterAsli, items, master, penempatan, set
                                           {bolehKelola && (
                                             <ItemMenuSku ikon={Pencil} label="Ganti nama SKU" onClick={() => { setMenuAksi(null); setModal({ type: "ganti-sku", item: s }); }} />
                                           )}
+                                          {bolehKelola && !adalahKelompok(s) && (
+                                            <ItemMenuSku ikon={Layers} label="Gabungkan ke SKU lain" onClick={() => { setMenuAksi(null); setModal({ type: "gabung-sku", item: s }); }} />
+                                          )}
                                           {bolehKelola && (
                                             <ItemMenuSku ikon={Trash2} label="Hapus SKU" bahaya onClick={() => { setMenuAksi(null); setModal({ type: "hapus-sku", item: s }); }} />
                                           )}

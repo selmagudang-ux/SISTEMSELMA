@@ -1,6 +1,7 @@
 import { useState, useEffect, lazy, Suspense } from "react";
 import { Trash2, AlertTriangle, Download, RotateCcw, Printer, ArrowRight, Loader2, Pencil } from "lucide-react";
 import { ModalShell, Badge, suggestKode, Field, inputClass, ZoomableImage } from "./ui";
+import GabungSkuModal, { jalankanGabungSku } from "./GabungSkuModal";
 import { STAGE_META, COLOR, STAGE_ROLE, canAdvanceStage, roleLabel, isSuperadminLike, bisa, KONFIRMASI_DATANG_META, KATEGORI_ONGKIR_BARANG_DATANG, KATEGORI_PEMBAYARAN_SUPPLIER, REKENING_PEMBAYARAN_SUPPLIER, REKENING_ONGKIR_BARANG_DATANG } from "../lib/constants";
 import { sinkronCatatanOngkirGrosir, hapusCatatanOngkirGrosir, ongkirPesanan, ongkirTertagih } from "../lib/ongkirGrosir";
 import { hariIniLokal } from "../lib/tanggalLokal";
@@ -3848,6 +3849,30 @@ export default function ModalRouter({
           run(async () => {
             await gantiNamaSku({ id: s.id, skuLama: s.sku, skuBaru });
           }, `SKU diganti jadi ${skuBaru}`)
+        }
+      />
+    );
+  }
+
+  if (modal.type === "gabung-sku") {
+    const s = modal.item;
+    if (!bisa(session?.role, "sku.kelola_master")) {
+      return (
+        <ModalShell title="Tidak Diizinkan" onClose={close}>
+          <p className="text-xs text-slate-400">Menggabungkan SKU butuh izin "Kelola Master Barang".</p>
+        </ModalShell>
+      );
+    }
+    return (
+      <GabungSkuModal
+        item={s}
+        skuMaster={skuMaster}
+        saving={saving}
+        onClose={close}
+        onConfirm={(benar) =>
+          run(async () => {
+            await jalankanGabungSku(s.sku, benar);
+          }, `${s.sku} digabung ke ${benar}`)
         }
       />
     );
