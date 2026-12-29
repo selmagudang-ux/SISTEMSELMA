@@ -548,12 +548,12 @@ export default function Toko() {
   return (
     <div className="min-h-screen bg-white text-stone-900" style={{ colorScheme: "light", "--toko": warnaToko, "--toko2": terangkan(warnaToko) }}>
       <header className="bg-[color:var(--toko,#004aad)] text-white">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-xl font-bold">{profil.nama}</h1>
-            <a href="/toko" className="text-xs underline opacity-90">‹ Ganti toko</a>
+            <h1 className="text-xl font-bold leading-tight break-words">{profil.nama}</h1>
+            <a href="/toko" className="text-xs underline opacity-90 whitespace-nowrap">‹ Ganti toko</a>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <button onClick={() => setBuka("pesanan")} className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 h-10 text-sm font-semibold"><ClipboardList size={18} />Pesanan saya</button>
             <button type="button" onClick={() => (akun ? setBukaAkun(true) : setMintaLogin(true))} className="h-10 px-3 rounded-full bg-white/15 text-sm font-semibold shrink-0">
               {akun ? "Akun Saya" : "Masuk"}
