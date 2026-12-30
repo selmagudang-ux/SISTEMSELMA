@@ -217,6 +217,12 @@
   .halaman-masuk > * > *:nth-child(7) { animation-delay: 240ms; }
   .halaman-masuk > * > *:nth-child(n + 8) { animation-delay: 280ms; }
 }
+/* Saat mencetak, animasi masuk halaman harus mati. Area cetak yang tadinya disembunyikan baru muncul ketika
+   dicetak, sehingga animasinya mulai dari transparan (opacity 0) dan hasil cetaknya KOSONG. */
+@media print {
+  .halaman-masuk,
+  .halaman-masuk > * > * { animation: none !important; }
+}
 @media (prefers-reduced-motion: reduce) {
   .halaman-masuk,
   .halaman-masuk > * > * { animation: none !important; }
