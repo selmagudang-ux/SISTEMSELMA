@@ -164,11 +164,22 @@ export default function JadwalKerja({ showToast, role, master, ent }) {
   };
 
   // Isi otomatis (hanya sel kosong). Aturannya ada di lib/jadwalOtomatis.js.
-  const isiOtomatis = () => {
+  const isiOtomatis = async () => {
     const reguler = namaShift.filter((n) => !isCadangan(n));
     if (!reguler.length) return;
     const fullDay = opsiShift.find((n) => isCadangan(n)) || SHIFT_JADWAL_SAJA[0].nama;
-    const { baru, terisi, catatan } = isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIBUR });
+    // Hari libur minggu lalu per karyawan (0 = Senin), supaya libur minggu ini maju satu hari.
+    const liburLalu = {};
+    try {
+      const lalu = tanggalSeminggu(geserTanggal(senin, -7));
+      (await listJadwal(lalu[0], lalu[6])).forEach((r) => {
+        if (r.libur) liburLalu[r.karyawan_id] = lalu.indexOf(String(r.tanggal).slice(0, 10));
+      });
+    } catch (e) {
+      showToast?.(e.message || "Gagal membaca jadwal minggu lalu", "err");
+      return;
+    }
+    const { baru, terisi, catatan } = isiJadwalOtomatis({ baris, tanggal, draft, reguler, fullDay, LIBUR, liburLalu });
     setDraft(baru);
     if (catatan.length) showToast?.(`Perlu dicek: ${catatan.slice(0, 3).join("; ")}${catatan.length > 3 ? `; +${catatan.length - 3} lagi` : ""}`, "err");
     else showToast?.(terisi ? "Sel kosong sudah diisi otomatis. Periksa lalu tekan Simpan." : "Tidak ada sel kosong untuk diisi.", terisi ? undefined : "err");
