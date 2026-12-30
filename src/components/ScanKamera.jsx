@@ -170,7 +170,7 @@ export function ScanKameraModal({ onDetect, onClose, continuous = false, judul =
                 BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.ITF,
                 BarcodeFormat.CODABAR,
               ]
-            : [BarcodeFormat.CODE_128]
+            : [BarcodeFormat.CODE_128, BarcodeFormat.QR_CODE] // label stiker bisa berupa barcode garis atau QR
         );
         hints.set(DecodeHintType.TRY_HARDER, true);
         const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 40 });

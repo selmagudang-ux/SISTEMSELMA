@@ -4,6 +4,7 @@ import { EmptyState, SearchableSelect } from "../components/ui";
 import { priceCode, labelFor } from "../lib/api";
 import { skuForRak } from "./Rak";
 import Barcode128 from "../components/Barcode128";
+import KodeQr from "../components/KodeQr";
 
 // SKU versi singkat untuk label cetak: Bahan+Peruntukan+Kategori - Subkategori - Model
 // (warna & ukuran tidak ikut ditampilkan di label).
@@ -67,6 +68,8 @@ const DEFAULT_LAYOUT = {
   // Gaya label: "rak" = gaya lama (kode rak, SKU, kode harga); "harga" = stiker harga
   // (nama produk + kode grosir di atas, barcode besar di tengah, kode & harga di bawah).
   gaya: "rak",
+  // Gaya "harga": pakai QR code (bukan barcode garis). Untuk label sempit dengan SKU panjang.
+  pakaiQr: false,
   fontNama: 10, // pt — baris atas gaya "harga", mis. GELANG 24K
   fontBawah: 10, // pt — kode di kiri bawah, mis. 5101K
   fontHarga: 13, // pt — harga di kanan bawah, mis. Rp.54000
@@ -271,7 +274,7 @@ export default function CetakLabel({ penempatan, rak, skuMaster, master }) {
             .filter((x) => x && x !== "—")
             .join(" ")
             .toUpperCase(),
-          kodeBawah: (s.barcode_supplier || "").trim() || shortSku(s),
+          kodeBawah: shortSku(s),
           harga: Number(s.ecer) > 0 ? `Rp.${formatRibuan(s.ecer)}` : "",
           grosir: s.grosir,
           rak: r.code,
@@ -608,6 +611,17 @@ export default function CetakLabel({ penempatan, rak, skuMaster, master }) {
             />
             Huruf tebal (matikan kalau hasil cetak terlihat terlalu tebal)
           </label>
+          {layout.gaya === "harga" && (
+            <label className="flex items-center gap-2 text-xs text-slate-300 mb-2">
+              <input
+                type="checkbox"
+                checked={layout.pakaiQr}
+                onChange={(e) => setLayout((prev) => ({ ...prev, pakaiQr: e.target.checked }))}
+                className="accent-amber-500"
+              />
+              Pakai QR code (untuk label sempit). Scanner tembak harus tipe 2D, atau scan pakai kamera HP.
+            </label>
+          )}
           <label className="flex items-center gap-2 text-xs text-slate-300">
             <input
               type="checkbox"
@@ -701,6 +715,9 @@ export default function CetakLabel({ penempatan, rak, skuMaster, master }) {
           .ss-print-harga-rp { font-size: ${layout.fontHarga}pt; font-weight: ${layout.hurufTebal ? 700 : 400}; }
           .ss-print-harga-kg { font-size: ${layout.fontKodeGrosir}pt; font-weight: ${layout.hurufTebal ? 700 : 400}; letter-spacing: 0.3px; }
           .ss-print-barcode { width: 100%; }
+          .ss-print-harga-atas span, .ss-print-harga-bawah span, .ss-print-qr-teks span { white-space: nowrap; }
+          .ss-print-qr-baris { flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch; gap: 1mm; }
+          .ss-print-qr-teks { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 1mm; line-height: 1; }
           .ss-print-barcode-teks { font-size: 6pt; line-height: 1.1; margin-top: 0.5mm; font-family: Arial, Helvetica, sans-serif; }
         `}</style>
         <div className="ss-print-page">
@@ -717,13 +734,25 @@ export default function CetakLabel({ penempatan, rak, skuMaster, master }) {
                       <span className="ss-print-harga-kg">{kodeHargaGrosir(l.grosir)}</span>
                     )}
                   </div>
-                  <div className="ss-print-harga-bar">
-                    <Barcode128 value={l.skuLengkap} tinggiMm={null} />
-                  </div>
-                  <div className="ss-print-harga-bawah">
-                    <span className="ss-print-harga-kode">{l.kodeBawah}</span>
-                    <span className="ss-print-harga-rp">{l.harga}</span>
-                  </div>
+                  {layout.pakaiQr ? (
+                    <div className="ss-print-qr-baris">
+                      <KodeQr value={l.skuLengkap} />
+                      <div className="ss-print-qr-teks">
+                        <span className="ss-print-harga-kode">{l.kodeBawah}</span>
+                        <span className="ss-print-harga-rp">{l.harga}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="ss-print-harga-bar">
+                        <Barcode128 value={l.skuLengkap} tinggiMm={null} />
+                      </div>
+                      <div className="ss-print-harga-bawah">
+                        <span className="ss-print-harga-kode">{l.kodeBawah}</span>
+                        <span className="ss-print-harga-rp">{l.harga}</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             ) : (
