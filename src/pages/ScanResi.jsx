@@ -817,10 +817,16 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
       sudahPesanan: aktif.filter((o) => sudahSet.has(o.resi)).reduce((a, o) => a + (jumlahPesanan(o.order_id) || 1), 0),
       belumPesanan: belum.reduce((a, o) => a + (jumlahPesanan(o.order_id) || 1), 0),
       belum,
+      // Semua resi gabungan di batch ini (sudah maupun belum di-scan): yang belum di-scan paling atas.
+      gabungan: batch
+        .filter((o) => jumlahPesanan(o.order_id) > 1)
+        .map((o) => ({ ...o, ekspedisi: deteksiEkspedisi(o.resi), status: cancelMap.has(o.resi) ? "cancel" : sudahSet.has(o.resi) ? "sudah" : "belum" }))
+        .sort((a, b) => a.status.localeCompare(b.status) || a.resi.localeCompare(b.resi)),
       asing: rows.filter((r) => r.asing),
     };
   }, [sub, adaOrderan, orderanRows, hari, rows, cancelMap]);
   const [bukaBelum, setBukaBelum] = useState(false);
+  const [bukaGabungan, setBukaGabungan] = useState(false);
   // Cek balance dengan Seller Centre: angka "Untuk dikirim" (jumlah PESANAN) yang diketik manual. Tidak disimpan.
   const [angkaSC, setAngkaSC] = useState("");
 
@@ -2066,6 +2072,39 @@ export default function ScanResi({ sub = "scan", session, showToast }) {
                     );
                   })()}
                 </div>
+                <button type="button" onClick={() => setBukaGabungan((v) => !v)} className={btnText} disabled={!cocok.gabungan.length}>
+                  {cocok.gabungan.length
+                    ? `${bukaGabungan ? "Sembunyikan" : "Lihat"} Resi Gabungan (${cocok.gabungan.length})`
+                    : "Tidak ada resi gabungan di orderan tanggal ini"}
+                </button>
+                {bukaGabungan && cocok.gabungan.length > 0 && (
+                  <div className="rounded-md-lg border border-fuchsia-500/50 overflow-x-auto">
+                    <div className="flex items-center justify-between gap-2 px-4 py-2 text-xs text-md-on-surface-variant">
+                      <span>{cocok.gabungan.length} resi gabungan · {cocok.gabungan.filter((o) => o.status === "belum").length} belum di-scan</span>
+                      <button type="button" onClick={() => navigator.clipboard?.writeText(cocok.gabungan.map((o) => o.resi).join("\n"))} className={btnText}>
+                        <Copy size={13} /> Salin daftar resi
+                      </button>
+                    </div>
+                    <table className="w-full text-sm">
+                      <tbody>
+                        {cocok.gabungan.map((o) => (
+                          <tr key={o.resi} className="border-t border-md-outline-variant align-top">
+                            <td className="px-4 py-2 font-mono text-md-on-surface">
+                              {o.resi}
+                              <span className="ml-2 rounded bg-fuchsia-500 px-1.5 py-0.5 font-sans text-[10px] font-bold text-white whitespace-nowrap">×{jumlahPesanan(o.order_id)} pesanan</span>
+                              <div className="text-[11px] text-md-on-surface-variant break-all">{o.order_id}</div>
+                            </td>
+                            <td className={`px-2 py-2 text-xs font-semibold whitespace-nowrap ${o.status === "sudah" ? "text-emerald-300" : o.status === "cancel" ? "text-red-300" : "text-amber-300"}`}>
+                              {o.status === "sudah" ? "Sudah di-scan" : o.status === "cancel" ? "CANCEL" : "Belum di-scan"}
+                              <div className="font-normal text-md-on-surface-variant">{labelEkspedisi(o.ekspedisi)}</div>
+                            </td>
+                            <td className="px-2 py-2 text-xs text-md-on-surface-variant">{ringkasBarang(o.barang)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
                 {cocok.cancel > 0 && (
                   <div className="text-xs text-md-on-surface-variant">
                     {cocok.cancel} orderan sudah masuk daftar cancel — tidak dihitung sebagai "harus dikirim".
