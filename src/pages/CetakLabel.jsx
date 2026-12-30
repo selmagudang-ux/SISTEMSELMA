@@ -172,6 +172,23 @@ function estimasiTinggiBarcode(l) {
   return l.tinggiLabel - 2 * l.paddingV - border - atas - bawah - 2 * l.gapHarga;
 }
 
+// Stiker pendek (mis. 110x15): huruf Label Rak dikecilkan otomatis supaya tiga barisnya muat tinggi dan lebar
+// label, tidak terpotong di atas/bawah. Label yang lebih tinggi dari 20 mm memakai ukuran dari pengaturan apa adanya.
+function hurufLabelPendek(l, label) {
+  if (l.tinggiLabel > 20) return null;
+  const PT = 0.3528; // 1pt = 0.3528mm
+  const tinggiTeks = (l.fontRak + l.fontSku + l.fontKode + (label.catatan ? l.fontCatatan : 0)) * PT * 1.1;
+  const skala = Math.min(1, (l.tinggiLabel - 1.6) / tinggiTeks);
+  // 0.65 = perkiraan lebar rata-rata huruf besar/angka Arial dibanding ukuran hurufnya.
+  const muatLebar = (teks, pt) => Math.min(pt * skala, (l.lebarLabel - 2.5) / (Math.max(1, String(teks).length) * 0.65 * PT));
+  return {
+    rak: muatLebar(label.rak, l.fontRak),
+    sku: muatLebar(label.sku, l.fontSku),
+    kode: muatLebar(label.kode, l.fontKode),
+    catatan: l.fontCatatan * skala,
+  };
+}
+
 // Ukuran halaman CSS (@page) berdasarkan ukuran kertas yang dipilih.
 function pageSizeCss(ukuranKertas) {
   if (ukuranKertas === "F4") return "215mm 330mm";
@@ -756,13 +773,21 @@ export default function CetakLabel({ penempatan, rak, skuMaster, master }) {
                 </div>
               </div>
             ) : (
-              <div key={l.key} className="ss-print-label">
-                <div className="ss-print-rak">{l.rak}</div>
-                <div>
-                  <div className="ss-print-sku" style={{ color: warnaCss(l.warna) }}>{l.sku}</div>
-                  {l.catatan && <div className="ss-print-catatan">{l.catatan}</div>}
-                </div>
-                <div className="ss-print-kode">{l.kode}</div>
+              <div key={l.key} className="ss-print-label" style={layout.tinggiLabel <= 20 ? { padding: "0.5mm 1mm", gap: 0, lineHeight: 1.1, whiteSpace: "nowrap" } : undefined}>
+                {(() => {
+                  const h = hurufLabelPendek(layout, l);
+                  const ukuran = (k) => (h ? { fontSize: `${h[k].toFixed(1)}pt` } : {});
+                  return (
+                    <>
+                      <div className="ss-print-rak" style={ukuran("rak")}>{l.rak}</div>
+                      <div>
+                        <div className="ss-print-sku" style={{ color: warnaCss(l.warna), ...ukuran("sku") }}>{l.sku}</div>
+                        {l.catatan && <div className="ss-print-catatan" style={h ? { ...ukuran("catatan"), marginTop: 0 } : undefined}>{l.catatan}</div>}
+                      </div>
+                      <div className="ss-print-kode" style={ukuran("kode")}>{l.kode}</div>
+                    </>
+                  );
+                })()}
                 {layout.barcode && (
                   <div className="ss-print-barcode">
                     <Barcode128 value={l.skuLengkap} tinggiMm={layout.tinggiBarcode} />
