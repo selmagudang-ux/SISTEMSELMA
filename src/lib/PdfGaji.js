@@ -247,7 +247,7 @@ export function simpanPdfSlipGaji(data) {
 // =========================================================
 // baris: [{ gaji, nama, id_karyawan }] sudah terfilter & terurut (periode lalu nama).
 // ringkasan teks filter dikirim lewat `keterangan` (mis. "Periode: Semua | Status: Diterima").
-export function buatPdfLaporanGaji({ baris, identitas, keterangan = "" }) {
+export function buatPdfLaporanGaji({ baris, identitas, keterangan = "", satuan = "gaji" }) {
   const PW = 297, PH = 210, M = 10;
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
   const ROW = 6;
@@ -362,7 +362,7 @@ export function buatPdfLaporanGaji({ baris, identitas, keterangan = "" }) {
   });
   tutupSub();
   y += 1.5;
-  barisTotal(`TOTAL (${baris.length} gaji)`, semua, NAVY, true);
+  barisTotal(`TOTAL (${baris.length} ${satuan})`, semua, NAVY, true);
 
   // nomor halaman
   const n = doc.getNumberOfPages();

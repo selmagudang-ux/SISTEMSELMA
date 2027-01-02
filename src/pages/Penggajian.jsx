@@ -57,6 +57,16 @@ function labelPeriode(p) {
 function hariIni() {
   return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10); // WIB
 }
+// Tanggal gajian sebuah periode = hari terakhirnya (bulan "2026-10" -> 31 Okt).
+function akhirPeriode(p) {
+  const s = String(p || "");
+  if (ISO_BULAN.test(s)) {
+    const [y, m] = s.split("-").map(Number);
+    return `${s}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  }
+  return s.split("_").pop();
+}
+const tglWib = (waktu) => (waktu ? new Date(new Date(waktu).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10) : "");
 // Siklus gaji bergeser, mis. "gaji November" = 24 Okt s/d 23 Nov (gajian tanggal 23 ikut periode ini).
 // Hasilnya tetap berupa periode
 // rentang ("2026-10-24_2026-11-23"), jadi server, QR, dan Keuangan tidak perlu tahu soal siklus.
@@ -721,6 +731,11 @@ export default function Penggajian({ session, master, showToast }) {
   const [lapPeriode, setLapPeriode] = useState(""); // "" = semua periode
   const [lapStatus, setLapStatus] = useState("aktif"); // aktif (tanpa batal) | diterima | belum | semua
   const [lapKaryawan, setLapKaryawan] = useState("");
+  const [lapMode, setLapMode] = useState("periode"); // periode | tanggal
+  const [lapDari, setLapDari] = useState(() => `${hariIni().slice(0, 7)}-01`);
+  const [lapSampai, setLapSampai] = useState(() => akhirPeriode(hariIni().slice(0, 7)));
+  const [lapDasar, setLapDasar] = useState("gajian"); // gajian (akhir periode) | diterima (tanggal uang diterima)
+  const [lapGabung, setLapGabung] = useState(true); // mode tanggal: satu baris per karyawan
   const periodeAda = useMemo(() => [...new Set(gaji.map((g) => g.periode))].sort().reverse(), [gaji]);
   const lapBaris = useMemo(() => {
     const cocokStatus = (g) =>
@@ -728,11 +743,36 @@ export default function Penggajian({ session, master, showToast }) {
       : lapStatus === "diterima" ? g.status === "diterima"
       : lapStatus === "belum" ? g.status === "draft" || g.status === "diserahkan"
       : g.status !== "batal";
+    const cocokWaktu = (g) => {
+      if (lapMode === "periode") return !lapPeriode || g.periode === lapPeriode;
+      const t = lapDasar === "diterima" ? tglWib(g.diterima_pada) : akhirPeriode(g.periode);
+      return !!t && t >= lapDari && t <= lapSampai;
+    };
     return gaji
-      .filter((g) => (!lapPeriode || g.periode === lapPeriode) && (!lapKaryawan || g.karyawan_id === lapKaryawan) && cocokStatus(g))
+      .filter((g) => cocokWaktu(g) && (!lapKaryawan || g.karyawan_id === lapKaryawan) && cocokStatus(g))
       .map((g) => ({ gaji: g, nama: peta.get(g.karyawan_id)?.nama || "—", id_karyawan: peta.get(g.karyawan_id)?.id_karyawan || "" }))
       .sort((a, b) => (a.gaji.periode === b.gaji.periode ? a.nama.localeCompare(b.nama, "id") : a.gaji.periode < b.gaji.periode ? 1 : -1));
-  }, [gaji, peta, lapPeriode, lapStatus, lapKaryawan]);
+  }, [gaji, peta, lapPeriode, lapStatus, lapKaryawan, lapMode, lapDari, lapSampai, lapDasar]);
+  const lapRekap = lapMode === "tanggal" && lapGabung;
+  // Rekap: semua gaji satu karyawan dalam rentang tanggal dijumlahkan jadi satu baris.
+  const lapTampil = useMemo(() => {
+    if (!lapRekap) return lapBaris;
+    const m = new Map();
+    lapBaris.forEach(({ gaji: g, nama, id_karyawan }) => {
+      let r = m.get(g.karyawan_id);
+      if (!r) {
+        r = { nama, id_karyawan, jml: 0, gaji: { id: g.karyawan_id, karyawan_id: g.karyawan_id, periode: `${lapDari}_${lapSampai}`, nominal: 0 } };
+        KOMPONEN.forEach((c) => { r.gaji[c.k] = 0; });
+        m.set(g.karyawan_id, r);
+      }
+      const k = komponenDariGaji(g);
+      KOMPONEN.forEach((c) => { r.gaji[c.k] += angka(k[c.k]); });
+      r.gaji.nominal += angka(g.nominal);
+      r.jml += 1;
+      r.gaji.status = `${r.jml}x gaji`;
+    });
+    return [...m.values()].sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+  }, [lapBaris, lapRekap, lapDari, lapSampai]);
   const lapTotal = useMemo(() => {
     const t = { gaji_pokok: 0, premi_jabatan: 0, premi_kehadiran: 0, bonus: 0, total: 0, diterima: 0 };
     lapBaris.forEach(({ gaji: g }) => {
@@ -745,7 +785,10 @@ export default function Penggajian({ session, master, showToast }) {
   }, [lapBaris]);
   const ketLaporan = () => {
     const st = { aktif: "Semua kecuali batal", diterima: "Sudah diterima", belum: "Belum diterima (draft/diserahkan)", semua: "Semua termasuk batal" }[lapStatus];
-    return `${namaPT} | Periode: ${lapPeriode ? labelPeriode(lapPeriode) : "Semua"} | Status: ${st}${lapKaryawan ? ` | Karyawan: ${peta.get(lapKaryawan)?.nama || ""}` : ""}`;
+    const waktu = lapMode === "periode"
+      ? `Periode: ${lapPeriode ? labelPeriode(lapPeriode) : "Semua"}`
+      : `${lapDasar === "diterima" ? "Diterima" : "Gajian"}: ${fmtTglPendek(lapDari)} – ${fmtTglPendek(lapSampai)}`;
+    return `${namaPT} | ${waktu} | Status: ${st}${lapKaryawan ? ` | Karyawan: ${peta.get(lapKaryawan)?.nama || ""}` : ""}`;
   };
   const identitasGaji = () => {
     const set = pengaturanEntitas(master, ent);
@@ -895,7 +938,7 @@ export default function Penggajian({ session, master, showToast }) {
     setSibuk("lap-pdf");
     try {
       const { simpanPdfLaporanGaji } = await import("../lib/PdfGaji");
-      simpanPdfLaporanGaji({ baris: lapBaris, identitas: identitasGaji(), keterangan: ketLaporan() });
+      simpanPdfLaporanGaji({ baris: lapTampil, identitas: identitasGaji(), keterangan: ketLaporan(), satuan: lapRekap ? "karyawan" : "gaji" });
     } catch {
       showToast?.("Gagal membuat laporan PDF.", "err");
     } finally {
@@ -906,7 +949,7 @@ export default function Penggajian({ session, master, showToast }) {
     setSibuk("lap-xlsx");
     try {
       const XLSX = await import("xlsx");
-      const rows = lapBaris.map(({ gaji: g, nama, id_karyawan }) => {
+      const rows = lapTampil.map(({ gaji: g, nama, id_karyawan }) => {
         const k = komponenDariGaji(g);
         return {
           Periode: labelPeriode(g.periode),
@@ -1305,13 +1348,39 @@ export default function Penggajian({ session, master, showToast }) {
 
       {tab === "laporan" && (
         <>
+          <div className="flex flex-wrap gap-2 mb-3">
+            <button className={lapMode === "periode" ? btnFilled : btnOutlined} onClick={() => setLapMode("periode")}>Per periode gaji</button>
+            <button className={lapMode === "tanggal" ? btnFilled : btnOutlined} onClick={() => setLapMode("tanggal")}>Rentang tanggal</button>
+          </div>
+          {lapMode === "tanggal" && (
+            <div className="grid gap-3 sm:grid-cols-3 mb-3">
+              <Field label="Dari tanggal">
+                <input type="date" value={lapDari} onChange={(e) => setLapDari(e.target.value)} className={inputClass} />
+              </Field>
+              <Field label="Sampai tanggal">
+                <input type="date" value={lapSampai} onChange={(e) => setLapSampai(e.target.value)} className={inputClass} />
+              </Field>
+              <Field label="Berdasarkan">
+                <select value={lapDasar} onChange={(e) => setLapDasar(e.target.value)} className={inputClass}>
+                  <option value="gajian">Tanggal gajian (akhir periode)</option>
+                  <option value="diterima">Tanggal uang diterima</option>
+                </select>
+              </Field>
+              <label className="flex items-center gap-2 text-xs text-md-on-surface-variant sm:col-span-3">
+                <input type="checkbox" checked={lapGabung} onChange={(e) => setLapGabung(e.target.checked)} />
+                Gabungkan per karyawan (satu baris satu orang)
+              </label>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Periode">
-              <select value={lapPeriode} onChange={(e) => setLapPeriode(e.target.value)} className={inputClass}>
-                <option value="">Semua periode</option>
-                {periodeAda.map((p) => <option key={p} value={p}>{labelPeriode(p)}</option>)}
-              </select>
-            </Field>
+            {lapMode === "periode" && (
+              <Field label="Periode">
+                <select value={lapPeriode} onChange={(e) => setLapPeriode(e.target.value)} className={inputClass}>
+                  <option value="">Semua periode</option>
+                  {periodeAda.map((p) => <option key={p} value={p}>{labelPeriode(p)}</option>)}
+                </select>
+              </Field>
+            )}
             <Field label="Status">
               <select value={lapStatus} onChange={(e) => setLapStatus(e.target.value)} className={inputClass}>
                 <option value="aktif">Semua kecuali batal</option>
@@ -1377,7 +1446,7 @@ export default function Penggajian({ session, master, showToast }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {lapBaris.map(({ gaji: g, nama }) => {
+                  {lapTampil.map(({ gaji: g, nama }) => {
                     const k = komponenDariGaji(g);
                     return (
                       <tr key={g.id} className="border-t border-md-outline-variant align-middle">
@@ -1385,9 +1454,9 @@ export default function Penggajian({ session, master, showToast }) {
                         <td className="px-2 py-2">{nama}</td>
                         {KOMPONEN.map((c) => <td key={c.k} className="px-2 py-2 text-right whitespace-nowrap">{angka(k[c.k]) ? fmtRp(k[c.k]) : "—"}</td>)}
                         <td className="px-2 py-2 text-right font-medium text-md-on-surface whitespace-nowrap">{fmtRp(g.nominal)}</td>
-                        <td className="px-2 py-2"><Badge color={STATUS_WARNA[g.status]}>{STATUS_LABEL[g.status]}</Badge></td>
+                        <td className="px-2 py-2">{lapRekap ? <span className="text-xs whitespace-nowrap">{g.status}</span> : <Badge color={STATUS_WARNA[g.status]}>{STATUS_LABEL[g.status]}</Badge>}</td>
                         <td className="px-4 py-2 text-right">
-                          {g.status !== "batal" && (
+                          {!lapRekap && g.status !== "batal" && (
                             <>
                               <button className={btnText} disabled={!!sibuk} onClick={() => unduhSlip([g])}>
                                 <FileText size={14} /> Slip
